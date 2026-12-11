@@ -15,3 +15,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "BLOB_DIR", tmp_path / "blobs")
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture
+def blob_dir(tmp_path, monkeypatch):
+    # Isolated blob root for store-level unit tests.
+    monkeypatch.setattr(store, "BLOB_DIR", tmp_path / "blobs")
+    return store.BLOB_DIR

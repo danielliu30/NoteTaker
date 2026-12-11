@@ -1,29 +1,39 @@
-import pytest
-
 from app import store
 
 
-@pytest.fixture
-def blob_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(store, "BLOB_DIR", tmp_path / "blobs")
-    return store.BLOB_DIR
-
-
 def test_write_read_roundtrip(blob_dir):
-    store.write_blob("n1", 1, b"hello")
-    assert store.read_blob("n1", 1) == b"hello"
+    ref = store.write_blob("n1", 1, b"hello")
+    assert store.read_blob_ref(ref) == b"hello"
 
 
 def test_versions_are_immutable(blob_dir):
-    store.write_blob("n1", 1, b"v1")
-    store.write_blob("n1", 2, b"v2-content")
-    assert store.read_blob("n1", 1) == b"v1"
-    assert store.read_blob("n1", 2) == b"v2-content"
+    ref1 = store.write_blob("n1", 1, b"v1")
+    ref2 = store.write_blob("n1", 2, b"v2-content")
+    assert ref1 != ref2
+    assert store.read_blob_ref(ref1) == b"v1"
+    assert store.read_blob_ref(ref2) == b"v2-content"
 
 
-def test_read_range(blob_dir):
-    store.write_blob("n1", 1, b"hello world")
-    assert store.read_blob_range("n1", 1, 6, 5) == b"world"
+def test_large_content_is_chunked_automatically(blob_dir):
+    data = b"x" * (store.CHUNK_SIZE * 2 + 10)
+    ref = store.write_blob("n1", 1, data)
+    d = store.BLOB_DIR / ref
+    chunks = sorted(p.name for p in d.iterdir())
+    assert chunks == ["c000000.bin", "c000001.bin", "c000002.bin"]
+    assert (d / "c000002.bin").stat().st_size == 10
+    assert store.read_blob_ref(ref) == data
+
+
+def test_read_range_across_chunk_boundary(blob_dir):
+    data = b"a" * store.CHUNK_SIZE + b"b" * 100
+    ref = store.write_blob("n1", 1, data)
+    # offset straddles the chunk boundary
+    assert store.read_blob_range(ref, store.CHUNK_SIZE - 5, 10) == b"a" * 5 + b"b" * 5
+
+
+def test_empty_content(blob_dir):
+    ref = store.write_blob("n1", 1, b"")
+    assert store.read_blob_ref(ref) == b""
 
 
 def test_delete_blobs_removes_all_versions(blob_dir):

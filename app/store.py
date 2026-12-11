@@ -5,46 +5,59 @@ from pathlib import Path
 
 BLOB_DIR = Path(os.environ.get("BLUESATAQ_DATA_DIR", "data")) / "blobs"
 
+# Content is stored as fixed-size chunk files so large notes never require
+# loading/splitting logic in callers — write_blob chunks automatically and
+# read_blob_ref reassembles transparently.
+CHUNK_SIZE = 64 * 1024
 
-# Note content lives in immutable, versioned files: blobs/{note_id}/v{n}.bin.
-# A write never mutates an existing version — it creates v{n+1} and the DB row
-# is then atomically re-pointed at it. This is what makes optimistic
-# concurrency safe: a reader fetching v{n} is never corrupted by a concurrent
-# writer, and a stale writer cannot overwrite committed content.
+_VERSION_RE = re.compile(r"v(\d+)")
+_CHUNK_RE = re.compile(r"c(\d+)\.bin")
 
 
-def blob_path(note_id: str, version: int) -> Path:
-    return BLOB_DIR / note_id / f"v{version}.bin"
+def version_dir(note_id: str, version: int) -> Path:
+    return BLOB_DIR / note_id / f"v{version}"
 
 
 def blob_ref(note_id: str, version: int) -> str:
     # Path relative to BLOB_DIR, stored on the note row. The row's blob_ref —
     # not the version number — is the source of truth for where content lives,
     # because metadata-only updates (e.g. title) bump version without a new blob.
-    return f"{note_id}/v{version}.bin"
+    return f"{note_id}/v{version}"
+
+
+def _chunk_name(index: int) -> str:
+    return f"c{index:06d}.bin"
 
 
 def write_blob(note_id: str, version: int, data: bytes) -> str:
-    path = blob_path(note_id, version)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)  # atomic: readers never see a partial blob
+    # Split into CHUNK_SIZE files, each written via tmp+rename so a reader
+    # never sees a partial chunk. Empty content produces an empty dir,
+    # which reads back as b"".
+    d = version_dir(note_id, version)
+    d.mkdir(parents=True, exist_ok=True)
+    for i in range(0, len(data), CHUNK_SIZE):
+        chunk = data[i : i + CHUNK_SIZE]
+        tmp = d / (_chunk_name(i // CHUNK_SIZE) + ".tmp")
+        tmp.write_bytes(chunk)
+        os.replace(tmp, d / _chunk_name(i // CHUNK_SIZE))
     return blob_ref(note_id, version)
 
 
-def read_blob(note_id: str, version: int) -> bytes:
-    return read_blob_ref(blob_ref(note_id, version))
-
-
 def read_blob_ref(ref: str) -> bytes:
-    return (BLOB_DIR / ref).read_bytes()
+    d = BLOB_DIR / ref
+    parts = [
+        p.read_bytes()
+        for p in sorted(d.iterdir(), key=lambda p: p.name)
+        if _CHUNK_RE.fullmatch(p.name)
+    ]
+    return b"".join(parts)
 
 
-def read_blob_range(note_id: str, version: int, offset: int, length: int) -> bytes:
-    with open(blob_path(note_id, version), "rb") as f:
-        f.seek(offset)
-        return f.read(length)
+def read_blob_range(ref: str, offset: int, length: int) -> bytes:
+    # MVP: reassemble then slice. Chunk-aware range reads (seek only the
+    # overlapping chunks) are a straightforward optimization if profiling
+    # ever demands it.
+    return read_blob_ref(ref)[offset : offset + length]
 
 
 def delete_blobs(note_id: str) -> None:
@@ -58,5 +71,5 @@ def list_versions(note_id: str) -> list[int]:
     return sorted(
         int(m.group(1))
         for p in d.iterdir()
-        if (m := re.fullmatch(r"v(\d+)\.bin", p.name))
+        if p.is_dir() and (m := _VERSION_RE.fullmatch(p.name))
     )
