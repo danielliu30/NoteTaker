@@ -22,6 +22,7 @@ from app.models import (
     MemberUpsert,
     NoteCreate,
     NoteResponse,
+    RevertRequest,
     TitleUpdate,
 )
 
@@ -73,6 +74,11 @@ def conflict_handler(request: Request, exc: notes.VersionConflict):
 
 @app.exception_handler(notes.BadOffset)
 def bad_offset_handler(request: Request, exc: notes.BadOffset):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.exception_handler(notes.VersionNotFound)
+def version_not_found_handler(request: Request, exc: notes.VersionNotFound):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
@@ -367,6 +373,38 @@ def delete_note(
         )
     notes.delete_note(conn, team_id, note_id, expected)
     return Response(status_code=204)
+
+
+@app.get("/teams/{team_id}/notes/{note_id}/versions")
+def note_versions(
+    team_id: str,
+    note_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(require_perm("read")),
+):
+    row = notes.get_row(conn, team_id, note_id)
+    if row is None:
+        raise notes.NoteNotFound()
+    return {
+        "versions": notes.content_versions(note_id),
+        "current_version": row["version"],
+    }
+
+
+@app.post(
+    "/teams/{team_id}/notes/{note_id}/revert",
+    response_model=NoteResponse,
+)
+def revert_note(
+    team_id: str,
+    note_id: str,
+    body: RevertRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(require_perm("write")),
+):
+    return notes.revert_note(
+        conn, team_id, note_id, body.target_version, body.expected_version
+    )
 
 
 # --- Membership management (admin-only) ---------------------------------

@@ -22,6 +22,10 @@ class BadOffset(Exception):
     pass
 
 
+class VersionNotFound(Exception):
+    pass
+
+
 # Serializes read-modify-write sequences in this process so two writers can't
 # interleave blob writes for the same note. The CAS UPDATE below is still the
 # real guard — this lock just keeps the common single-process case clean and
@@ -197,6 +201,38 @@ def update_title(conn, team_id: str, note_id: str, expected_version: int,
         _check_version(row, expected_version)
         return _bump(conn, team_id, note_id, expected_version,
                      "title = ?", [title])
+
+
+def content_versions(note_id: str) -> list[int]:
+    # Versions that actually have blob content. Metadata-only updates
+    # (title) bump `version` without writing a blob, so the set of content
+    # versions is a subset of the row's version counter.
+    return store.list_versions(note_id)
+
+
+def _resolve_content_version(note_id: str, target_version: int) -> int:
+    # "State as of version N" = the newest content version <= N.
+    candidates = [v for v in content_versions(note_id) if v <= target_version]
+    if not candidates:
+        raise VersionNotFound(f"no content at or before version {target_version}")
+    return max(candidates)
+
+
+def revert_note(conn, team_id: str, note_id: str, target_version: int,
+                expected_version: int) -> dict:
+    # Undo = copy an old version's content forward as a NEW version. History
+    # is append-only (immutable blobs), so "undo" never destroys the
+    # revisions being reverted away from — you can always revert again.
+    with _WRITE_LOCK:
+        row = get_row(conn, team_id, note_id)
+        _check_version(row, expected_version)
+        if target_version >= row["version"]:
+            raise BadOffset("target_version must be older than current version")
+        src_version = _resolve_content_version(note_id, target_version)
+        data = store.read_blob_ref(store.blob_ref(note_id, src_version))
+        ref = store.write_blob(note_id, row["version"] + 1, data)
+        return _bump(conn, team_id, note_id, expected_version,
+                     "blob_ref = ?, size_bytes = ?", [ref, len(data)])
 
 
 def delete_note(conn, team_id: str, note_id: str, expected_version: int) -> None:

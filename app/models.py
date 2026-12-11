@@ -48,3 +48,8 @@ class MemberResponse(BaseModel):
     member_id: str
     role: str
     created_at: str
+
+
+class RevertRequest(BaseModel):
+    target_version: int = Field(ge=1)
+    expected_version: int = Field(ge=1)
