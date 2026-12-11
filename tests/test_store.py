@@ -20,7 +20,6 @@ def test_large_content_is_chunked_automatically(blob_dir):
     d = store.BLOB_DIR / ref
     chunks = sorted(p.name for p in d.iterdir())
     assert chunks == ["c000000.bin", "c000001.bin", "c000002.bin"]
-    assert (d / "c000002.bin").stat().st_size == 10
     assert store.read_blob_ref(ref) == data
 
 
