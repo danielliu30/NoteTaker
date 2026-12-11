@@ -19,6 +19,23 @@ def client(tmp_path, monkeypatch):
     # manually so retries are deterministic.
     monkeypatch.setenv("BLUESATAQ_WORKER_INTERVAL", "3600")
     with TestClient(app) as c:
+        # Seed memberships: alice admin on eng+design, bob editor on eng.
+        conn = db.get_connection()
+        try:
+            for team, member, role in [
+                ("eng", "alice", "admin"),
+                ("design", "alice", "admin"),
+                ("eng", "bob", "editor"),
+            ]:
+                conn.execute(
+                    "INSERT OR IGNORE INTO memberships "
+                    "(team_id, member_id, role, created_at) "
+                    "VALUES (?, ?, ?, '2026-01-01')",
+                    (team, member, role),
+                )
+            conn.commit()
+        finally:
+            conn.close()
         yield c
 
 

@@ -18,6 +18,8 @@ from fastapi.responses import JSONResponse, Response
 from app import auth, db, notes, queue
 from app.models import (
     ChunkWrite,
+    MemberResponse,
+    MemberUpsert,
     NoteCreate,
     NoteResponse,
     TitleUpdate,
@@ -42,6 +44,7 @@ async def lifespan(app: FastAPI):
     conn = db.get_connection()
     try:
         db.init_schema(conn)
+        db.seed_admins(conn)  # bootstrap admins from BLUESATAQ_ADMINS env
     finally:
         conn.close()
     task = asyncio.create_task(_worker_loop())
@@ -115,6 +118,33 @@ def get_db():
         conn.close()
 
 
+def require_perm(perm: str):
+    # Dependency factory: caller must be a member of the path's team with a
+    # role granting `perm` (read/write/delete). 403 covers both non-members
+    # and members with too low a role — we don't leak which it was.
+    def dep(
+        team_id: str,
+        conn: sqlite3.Connection = Depends(get_db),
+        author: str = Depends(auth.get_author_id),
+    ) -> str:
+        role = auth.member_role(conn, team_id, author)
+        if role is None or perm not in auth.ROLE_PERMS[role]:
+            raise HTTPException(status_code=403, detail="forbidden")
+        return author
+
+    return dep
+
+
+def require_admin(
+    team_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(auth.get_author_id),
+) -> str:
+    if auth.member_role(conn, team_id, author) != "admin":
+        raise HTTPException(status_code=403, detail="admin required")
+    return author
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -134,7 +164,7 @@ def create_note(
     request: Request,
     body: NoteCreate,
     conn: sqlite3.Connection = Depends(get_db),
-    author_id: str = Depends(auth.get_author_id),
+    author_id: str = Depends(require_perm("write")),
 ):
     data = body.content.encode("utf-8")
     key = _idem_key(request, "create", team_id, body.title, data)
@@ -153,7 +183,7 @@ def upload_note(
     title: str = Form(...),
     file: UploadFile = File(...),
     conn: sqlite3.Connection = Depends(get_db),
-    author: str = Depends(auth.get_author_id),
+    author: str = Depends(require_perm("write")),
 ):
     # File-format capture: the uploaded bytes become the note body verbatim
     # (any format — text, markdown, images, audio for later transcription).
@@ -170,7 +200,7 @@ def upload_note(
 def list_notes(
     team_id: str,
     conn: sqlite3.Connection = Depends(get_db),
-    author: str = Depends(auth.get_author_id),
+    author: str = Depends(require_perm("read")),
     author_id: str | None = Query(default=None),
     q: str | None = Query(default=None),
 ):
@@ -198,7 +228,7 @@ def get_note(
     note_id: str,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    author: str = Depends(auth.get_author_id),
+    author: str = Depends(require_perm("read")),
     offset: int | None = Query(default=None, ge=0),
     length: int | None = Query(default=None, gt=0),
     raw: bool = Query(default=False),
@@ -249,7 +279,7 @@ async def update_content(
     offset: int | None = Query(default=None, ge=0),
     expected_version: int | None = Query(default=None, ge=1),
     conn: sqlite3.Connection = Depends(get_db),
-    author: str = Depends(auth.get_author_id),
+    author: str = Depends(require_perm("write")),
 ):
     # Two wire formats for the same operation:
     #  - JSON {offset, data, expected_version} for text notes
@@ -288,7 +318,7 @@ def update_title(
     note_id: str,
     body: TitleUpdate,
     conn: sqlite3.Connection = Depends(get_db),
-    author: str = Depends(auth.get_author_id),
+    author: str = Depends(require_perm("write")),
 ):
     return notes.update_title(
         conn, team_id, note_id, body.expected_version, body.title
@@ -302,7 +332,7 @@ def delete_note(
     request: Request,
     version: int | None = Query(default=None),
     conn: sqlite3.Connection = Depends(get_db),
-    author: str = Depends(auth.get_author_id),
+    author: str = Depends(require_perm("delete")),
 ):
     # Version may come via If-Match header (preferred, REST-idiomatic) or
     # ?version= query param. One of them is required.
@@ -316,3 +346,95 @@ def delete_note(
         )
     notes.delete_note(conn, team_id, note_id, expected)
     return Response(status_code=204)
+
+
+# --- Membership management (admin-only) ---------------------------------
+
+
+def _member_row(row) -> dict:
+    return {
+        "team_id": row["team_id"],
+        "member_id": row["member_id"],
+        "role": row["role"],
+        "created_at": row["created_at"],
+    }
+
+
+@app.put(
+    "/teams/{team_id}/members/{member_id}",
+    response_model=MemberResponse,
+)
+def upsert_member(
+    team_id: str,
+    member_id: str,
+    body: MemberUpsert,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(require_admin),
+):
+    # Add or change a member's role. Last-admin protection: an admin can't
+    # demote/remove themselves if they're the only admin.
+    existing = auth.member_role(conn, team_id, member_id)
+    if (
+        existing == "admin"
+        and body.role != "admin"
+        and _admin_count(conn, team_id) <= 1
+    ):
+        raise HTTPException(status_code=400, detail="cannot demote last admin")
+    conn.execute(
+        """INSERT INTO memberships (team_id, member_id, role, created_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(team_id, member_id)
+           DO UPDATE SET role = excluded.role""",
+        (team_id, member_id, body.role, _now_iso()),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT * FROM memberships WHERE team_id = ? AND member_id = ?",
+        (team_id, member_id),
+    ).fetchone()
+    return _member_row(row)
+
+
+@app.get("/teams/{team_id}/members", response_model=list[MemberResponse])
+def list_members(
+    team_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(require_admin),
+):
+    rows = conn.execute(
+        "SELECT * FROM memberships WHERE team_id = ? ORDER BY member_id",
+        (team_id,),
+    ).fetchall()
+    return [_member_row(r) for r in rows]
+
+
+@app.delete("/teams/{team_id}/members/{member_id}", status_code=204)
+def remove_member(
+    team_id: str,
+    member_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(require_admin),
+):
+    if member_id == author and _admin_count(conn, team_id) <= 1:
+        raise HTTPException(status_code=400, detail="cannot remove last admin")
+    cur = conn.execute(
+        "DELETE FROM memberships WHERE team_id = ? AND member_id = ?",
+        (team_id, member_id),
+    )
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="member not found")
+    conn.commit()
+    return Response(status_code=204)
+
+
+def _admin_count(conn, team_id: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM memberships WHERE team_id = ? AND role = 'admin'",
+        (team_id,),
+    ).fetchone()[0]
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat()
