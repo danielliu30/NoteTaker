@@ -1,5 +1,6 @@
 import os
 import sqlite3
+import time
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("BLUESATAQ_DATA_DIR", "data"))
@@ -23,6 +24,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_idem
 CREATE INDEX IF NOT EXISTS idx_notes_team ON notes(team_id);
 CREATE INDEX IF NOT EXISTS idx_notes_team_author ON notes(team_id, author_id);
 CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at DESC);
+
+-- Team membership: who may do what inside a team. Roles are ordered
+-- viewer < editor < admin (see auth.ROLE_PERMS).
+CREATE TABLE IF NOT EXISTS memberships (
+    team_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('viewer', 'editor', 'admin')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (team_id, member_id)
+);
 """
 
 
@@ -39,4 +50,23 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    conn.commit()
+
+
+def seed_admins(conn: sqlite3.Connection) -> None:
+    # Bootstrap admins from BLUESATAQ_ADMINS="team:member,team2:member2".
+    # Needed because membership management itself requires an admin —
+    # someone has to be first. Idempotent via INSERT OR IGNORE.
+    spec = os.environ.get("BLUESATAQ_ADMINS", "")
+    now = str(time.time())
+    for pair in spec.split(","):
+        pair = pair.strip()
+        if not pair or ":" not in pair:
+            continue
+        team_id, member_id = pair.split(":", 1)
+        conn.execute(
+            """INSERT OR IGNORE INTO memberships
+               (team_id, member_id, role, created_at) VALUES (?, ?, 'admin', ?)""",
+            (team_id.strip(), member_id.strip(), now),
+        )
     conn.commit()

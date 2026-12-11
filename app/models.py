@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -32,3 +34,17 @@ class NoteResponse(BaseModel):
 class ConflictError(BaseModel):
     detail: str
     current_version: int
+
+
+Role = Literal["viewer", "editor", "admin"]
+
+
+class MemberUpsert(BaseModel):
+    role: Role
+
+
+class MemberResponse(BaseModel):
+    team_id: str
+    member_id: str
+    role: str
+    created_at: str
