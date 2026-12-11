@@ -78,6 +78,7 @@ export default function App() {
         const n = await api.createNote(title);
         await refreshNotes();
         await openNote(n.id);
+        notify(`Created "${n.title}"`);
       } catch (e) { handleError(e); }
     },
     upload: async (file) => {
@@ -101,6 +102,7 @@ export default function App() {
         await api.renameNote(note.id, title, note.version);
         await openNote(note.id);
         await refreshNotes();
+        notify(`Renamed to "${title}"`);
       } catch (e) { handleError(e); }
     },
     revert: async (target) => {
@@ -118,7 +120,11 @@ export default function App() {
         setNote(null);
         await refreshNotes();
         notify("Deleted");
-      } catch (e) { handleError(e); }
+      } catch (e) {
+        // Always a toast — the conflict banner's "reload" makes no sense
+        // for a delete (the note may already be gone).
+        notify(e.message, true);
+      }
     },
     reload: () => { openNote(note.id); refreshNotes(); },
   };
@@ -128,12 +134,14 @@ export default function App() {
       try {
         await api.upsertMember(member, role);
         await refreshMembers();
+        notify(`Added ${member} as ${role}`);
       } catch (e) { handleError(e); }
     },
     remove: async (member) => {
       try {
         await api.removeMember(member);
         await refreshMembers();
+        notify(`Removed ${member}`);
       } catch (e) { handleError(e); }
     },
   };
