@@ -182,6 +182,26 @@ def delete_note(conn, team_id: str, note_id: str, expected_version: int) -> None
         store.delete_blobs(note_id)
 
 
+def parse_range_header(value: str | None, size: int):
+    # Minimal "bytes=start-end" / "bytes=start-" support. Returns
+    # (start, end_exclusive) or None if absent/malformed. Only the first
+    # range of a multi-range request is honored (MVP).
+    if not value or not value.startswith("bytes="):
+        return None
+    spec = value[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, _, end_s = spec.partition("-")
+    try:
+        start = int(start_s) if start_s else 0
+        end = int(end_s) + 1 if end_s else size
+    except ValueError:
+        return None
+    if start >= size or end <= start:
+        return None
+    return start, min(end, size)
+
+
 def parse_if_match(value: str | None) -> int | None:
     # Accepts our etag ("{id}:v{n}"), a bare version ("3"), or quoted/weak
     # forms. Returns the version int or None if absent/unparseable.

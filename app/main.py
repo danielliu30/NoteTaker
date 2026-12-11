@@ -7,7 +7,6 @@ from fastapi.responses import JSONResponse, Response
 from app import auth, db, notes
 from app.models import (
     ChunkWrite,
-    NoteContentResponse,
     NoteCreate,
     NoteResponse,
     TitleUpdate,
@@ -87,17 +86,49 @@ def list_notes(
     return notes.list_notes(conn, team_id, author_id, q)
 
 
-@app.get("/teams/{team_id}/notes/{note_id}", response_model=NoteContentResponse)
+def _chunk_response(data: bytes, meta: dict, start: int, end: int) -> Response:
+    # Raw-bytes response for partial reads. X-Note-Version/Size let clients
+    # detect staleness without parsing the body; Content-Range is RFC 7233.
+    return Response(
+        content=data[start:end],
+        media_type="application/octet-stream",
+        headers={
+            "X-Note-Version": str(meta["version"]),
+            "X-Note-Size": str(len(data)),
+            "Content-Range": f"bytes {start}-{end - 1}/{len(data)}",
+            "ETag": f'"{meta["etag"]}"',
+        },
+    )
+
+
+@app.get("/teams/{team_id}/notes/{note_id}")
 def get_note(
     team_id: str,
     note_id: str,
+    request: Request,
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(auth.get_author_id),
+    offset: int | None = Query(default=None, ge=0),
+    length: int | None = Query(default=None, gt=0),
 ):
     result = notes.get_note(conn, team_id, note_id)
     if result is None:
         raise HTTPException(status_code=404, detail="note not found")
     meta, data = result
+
+    # Chunked read: ?offset=&length= params take precedence, then a
+    # Range: bytes=... header. No chunk params -> full JSON response.
+    if offset is not None:
+        if offset >= len(data):
+            raise notes.BadOffset(
+                f"offset {offset} beyond end of note ({len(data)} bytes)"
+            )
+        end = len(data) if length is None else min(offset + length, len(data))
+        return _chunk_response(data, meta, offset, end)
+    rng = notes.parse_range_header(request.headers.get("range"), len(data))
+    if rng is not None:
+        return _chunk_response(data, meta, *rng)
+
     # errors="replace" keeps a corrupt/partial UTF-8 blob from 500ing;
     # byte-exact reads are available via chunked reads.
     return {**meta, "content": data.decode("utf-8", errors="replace")}

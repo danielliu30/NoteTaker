@@ -29,10 +29,6 @@ class NoteResponse(BaseModel):
     etag: str
 
 
-class NoteContentResponse(NoteResponse):
-    content: str
-
-
 class ConflictError(BaseModel):
     detail: str
     current_version: int
