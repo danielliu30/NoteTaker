@@ -23,9 +23,12 @@ CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at DESC);
 """
 
 
-def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+# Single-file SQLite store. WAL lets readers proceed while a writer commits;
+# foreign_keys is on for future referential integrity. Both pragmas are
+# per-connection, so they must be set on every connection we open.
+def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path or DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row  # rows behave like dicts
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn

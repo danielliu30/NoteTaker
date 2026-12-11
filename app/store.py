@@ -6,6 +6,13 @@ from pathlib import Path
 BLOB_DIR = Path(os.environ.get("BLUESATAQ_DATA_DIR", "data")) / "blobs"
 
 
+# Note content lives in immutable, versioned files: blobs/{note_id}/v{n}.bin.
+# A write never mutates an existing version — it creates v{n+1} and the DB row
+# is then atomically re-pointed at it. This is what makes optimistic
+# concurrency safe: a reader fetching v{n} is never corrupted by a concurrent
+# writer, and a stale writer cannot overwrite committed content.
+
+
 def blob_path(note_id: str, version: int) -> Path:
     return BLOB_DIR / note_id / f"v{version}.bin"
 
