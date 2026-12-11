@@ -1,0 +1,64 @@
+// Thin typed-ish API client. Every request carries X-Author-Id; the base
+// URL / team / member live in localStorage so the UI survives reloads.
+
+const store = {
+  get api() { return localStorage.getItem("bt_api") || "http://localhost:8000"; },
+  set api(v) { localStorage.setItem("bt_api", v); },
+  get team() { return localStorage.getItem("bt_team") || "eng"; },
+  set team(v) { localStorage.setItem("bt_team", v); },
+  get author() { return localStorage.getItem("bt_author") || ""; },
+  set author(v) { localStorage.setItem("bt_author", v); },
+};
+
+export class ApiError extends Error {
+  constructor(status, body) {
+    super(body?.detail || `HTTP ${status}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function request(method, path, { json, body, headers } = {}) {
+  const h = { "X-Author-Id": store.author, ...(headers || {}) };
+  let payload = body;
+  if (json !== undefined) {
+    h["Content-Type"] = "application/json";
+    payload = JSON.stringify(json);
+  }
+  const resp = await fetch(`${store.api}${path}`, { method, headers: h, body: payload });
+  if (resp.status === 204) return null;
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) throw new ApiError(resp.status, data);
+  return data;
+}
+
+const team = () => `/teams/${store.team}`;
+
+export const api = {
+  store,
+  listNotes: (q = "") => request("GET", `${team()}/notes${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  getNote: (id) => request("GET", `${team()}/notes/${id}`),
+  createNote: (title) => request("POST", `${team()}/notes`, { json: { title } }),
+  uploadNote: (file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request("POST", `${team()}/notes/upload`, { body: fd });
+  },
+  saveContent: (id, content, expectedVersion) =>
+    request("PUT", `${team()}/notes/${id}/content`, {
+      json: { offset: 0, data: content, expected_version: expectedVersion, truncate: true },
+    }),
+  renameNote: (id, title, expectedVersion) =>
+    request("PATCH", `${team()}/notes/${id}`, { json: { title, expected_version: expectedVersion } }),
+  versions: (id) => request("GET", `${team()}/notes/${id}/versions`),
+  revert: (id, targetVersion, expectedVersion) =>
+    request("POST", `${team()}/notes/${id}/revert`, {
+      json: { target_version: targetVersion, expected_version: expectedVersion },
+    }),
+  deleteNote: (id, version) =>
+    request("DELETE", `${team()}/notes/${id}?version=${version}`),
+  listMembers: () => request("GET", `${team()}/members`),
+  upsertMember: (member, role) =>
+    request("PUT", `${team()}/members/${member}`, { json: { role } }),
+  removeMember: (member) => request("DELETE", `${team()}/members/${member}`),
+};

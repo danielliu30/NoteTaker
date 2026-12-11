@@ -147,21 +147,23 @@ py -3.12 -m venv .venv          # or: python3.12 -m venv .venv
 
 ## Optional UI
 
-`static/` contains a dependency-free single-page UI (vanilla HTML/CSS/JS,
-no build step). It is **not** served by the API — open it however you like:
+`ui/` is a React + Vite single-page app (Bluestaq theme) — a separate
+dev tool, **not** served by the API. It supports note list/search,
+create, edit+save (whole-content replace via `truncate`), rename, file
+upload, version-history revert, delete, a 409-conflict reload flow,
+member management (admin), and a built-in API reference panel.
 
 ```sh
-.venv/Scripts/python -m http.server 8124 --directory static   # then open :8124
-# or just open static/index.html in a browser
+cd ui
+npm install
+npm run dev        # serves on :5173 — point "API" at your backend
+npm run build      # static bundle in ui/dist
 ```
 
 In the UI set **API** (default `http://localhost:8000`), **Team**, and
-**Member** (sent as `X-Author-Id`), then Apply. It supports note
-list/search, create, edit+save (whole-content replace via `truncate`),
-rename, file upload, version-history revert, delete, a 409-conflict
-reload path, and a built-in API reference panel. The server has open CORS
-(`allow_origins=["*"]`) purely so the file:// UI can call it — fine for a
-demo, don't ship that to production.
+**Member** (sent as `X-Author-Id`), then Apply. The server has open CORS
+(`allow_origins=["*"]`) purely so the UI can call it cross-origin — fine
+for a demo, don't ship that to production.
 
 ## Performance notes
 
