@@ -8,9 +8,11 @@ versioning, immutable versioned blobs, chunked I/O.
 
 - **Python 3.12 + FastAPI** — routing, validation, JSON for free via type hints
 - **SQLite (stdlib `sqlite3`, WAL mode)** — note metadata; single file, zero infra
-- **Filesystem blobs** — note content as immutable versioned files
-  (`data/blobs/{note_id}/v{n}.bin`); the DB row's `blob_ref` points at the
-  current one
+- **Filesystem blobs** — note content as immutable versioned directories of
+  fixed-size chunk files (`data/blobs/{note_id}/v{n}/c000000.bin`, …,
+  64 KiB each). Chunking is automatic and transparent: callers send whole
+  payloads, `read_blob_ref` reassembles. The DB row's `blob_ref` points at
+  the current version.
 - **pytest + FastClient** — unit/integration tests, no external services
 
 ## Correctness model
@@ -40,19 +42,30 @@ author, no real authN/Z). All note endpoints are team-scoped via the path.
 
 | Method | Path | Body / params | Returns |
 |---|---|---|---|
-| POST | `/teams/{team}/notes` | `{title, content?}` | `201` note metadata + etag |
+| POST | `/teams/{team}/notes` | `{title, content?}` JSON | `201` note metadata + etag |
+| POST | `/teams/{team}/notes/upload` | multipart: `title` + `file` | `201` note metadata + etag (file bytes = note body) |
 | GET | `/teams/{team}/notes` | `?author_id=`, `?q=` (title search) | list of metadata (no content) |
-| GET | `/teams/{team}/notes/{id}` | `?offset=&length=` or `Range: bytes=…` | full JSON, or raw chunk + `X-Note-Version`/`X-Note-Size`/`Content-Range` |
-| PUT | `/teams/{team}/notes/{id}/content` | `{offset, data, expected_version}` | updated metadata + new etag |
+| GET | `/teams/{team}/notes/{id}` | `?offset=&length=`, `Range: bytes=…`, `?raw=1` | full JSON, raw chunk, or full bytes |
+| PUT | `/teams/{team}/notes/{id}/content` | JSON `{offset, data, expected_version}` **or** octet-stream body + `?offset=&expected_version=` | updated metadata + new etag |
 | PATCH | `/teams/{team}/notes/{id}` | `{title, expected_version}` | updated metadata + new etag |
 | DELETE | `/teams/{team}/notes/{id}` | `If-Match` header or `?version=` | `204` |
 
 ### Chunked write semantics
 
 `PUT .../content` replaces `len(data)` bytes starting at `offset` (byte
-offsets into the UTF-8 content). `offset == size` appends,
+offsets into the raw content). `offset == size` appends,
 `offset < size` overwrites, `offset > size` → `400` (gaps rejected).
 Multi-chunk writes must carry the current `expected_version` each time.
+Whether the caller chunks or sends the whole payload, the blob store splits
+content into 64 KiB chunk files automatically — chunking is an internal
+storage detail, not an API burden.
+
+### File-format notes
+
+`POST .../notes/upload` accepts any file (multipart `file` field + `title`).
+The bytes are stored verbatim. Retrieve with `GET ...?raw=1` for exact
+bytes, chunked `?offset=&length=` for partial reads, or the default JSON
+read for UTF-8 text.
 
 ### Errors
 
@@ -74,9 +87,10 @@ py -3.12 -m venv .venv          # or: python3.12 -m venv .venv
 .venv/Scripts/python -m pytest -q
 ```
 
-57 tests covering CRUD, team scoping, optimistic concurrency (incl. a real
-threaded same-version race → exactly one winner), chunked I/O, auth, cache,
-and the transcription interface.
+65 tests covering CRUD, file upload, binary chunked writes, team scoping,
+optimistic concurrency (incl. a real threaded same-version race → exactly
+one winner), chunked storage across 64 KiB boundaries, auth, cache, and
+the transcription interface.
 
 ## Configuration
 
