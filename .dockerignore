@@ -1,0 +1,13 @@
+.git
+.venv
+__pycache__
+*.pyc
+data
+.pytest_cache
+ui
+static
+tests
+scripts
+docker-compose.yml
+Dockerfile
+.dockerignore

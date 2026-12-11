@@ -139,6 +139,18 @@ body) · `400` bad offset / missing delete version · `422` validation ·
 
 ## Run
 
+Docker (everything — API + UI):
+
+```sh
+docker compose up --build     # API on :8000, UI on :8080
+```
+
+State persists in the `notes-data` volume (`/data` in the api container:
+sqlite + blobs + retry queue). Bootstrap admins via `BLUESATAQ_ADMINS`
+in `docker-compose.yml`.
+
+Local dev:
+
 ```sh
 py -3.12 -m venv .venv          # or: python3.12 -m venv .venv
 .venv/Scripts/pip install -r requirements.txt   # .venv/bin/pip on *nix

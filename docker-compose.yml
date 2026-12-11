@@ -1,0 +1,31 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Bootstrap admins: comma-separated team:member pairs.
+      BLUESATAQ_ADMINS: "eng:alice"
+      BLUESATAQ_WORKER_INTERVAL: "0.5"
+    volumes:
+      - notes-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  ui:
+    build:
+      context: ./ui
+      args:
+        # Browser-facing API URL — host-published port, NOT "api:8000".
+        VITE_API_URL: http://localhost:8000
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  notes-data:
