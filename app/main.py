@@ -2,7 +2,7 @@ import sqlite3
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app import auth, db, notes
 from app.models import (
@@ -134,3 +134,26 @@ def update_title(
     return notes.update_title(
         conn, team_id, note_id, body.expected_version, body.title
     )
+
+
+@app.delete("/teams/{team_id}/notes/{note_id}", status_code=204)
+def delete_note(
+    team_id: str,
+    note_id: str,
+    request: Request,
+    version: int | None = Query(default=None),
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(auth.get_author_id),
+):
+    # Version may come via If-Match header (preferred, REST-idiomatic) or
+    # ?version= query param. One of them is required.
+    expected = notes.parse_if_match(request.headers.get("if-match"))
+    if expected is None:
+        expected = version
+    if expected is None:
+        raise HTTPException(
+            status_code=400,
+            detail="version required: send If-Match header or ?version=",
+        )
+    notes.delete_note(conn, team_id, note_id, expected)
+    return Response(status_code=204)

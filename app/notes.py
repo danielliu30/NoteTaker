@@ -158,3 +158,43 @@ def update_title(conn, team_id: str, note_id: str, expected_version: int,
         _check_version(row, expected_version)
         return _bump(conn, team_id, note_id, expected_version,
                      "title = ?", [title])
+
+
+def delete_note(conn, team_id: str, note_id: str, expected_version: int) -> None:
+    # Same CAS pattern as updates: the DELETE only lands if the caller's
+    # version is still current, so a stale client can't delete a note that
+    # has moved on. Blobs are removed after the row commit; a reader that
+    # already fetched the row may see a 404 on the blob read — acceptable,
+    # documented in README.
+    with _WRITE_LOCK:
+        row = get_row(conn, team_id, note_id)
+        _check_version(row, expected_version)
+        cur = conn.execute(
+            "DELETE FROM notes WHERE id = ? AND team_id = ? AND version = ?",
+            (note_id, team_id, expected_version),
+        )
+        if cur.rowcount == 0:
+            fresh = get_row(conn, team_id, note_id)
+            if fresh is None:
+                raise NoteNotFound()
+            raise VersionConflict(fresh["version"])
+        conn.commit()
+        store.delete_blobs(note_id)
+
+
+def parse_if_match(value: str | None) -> int | None:
+    # Accepts our etag ("{id}:v{n}"), a bare version ("3"), or quoted/weak
+    # forms. Returns the version int or None if absent/unparseable.
+    if not value:
+        return None
+    v = value.strip()
+    if v.startswith("W/"):
+        v = v[2:].strip()
+    v = v.strip('"')
+    if ":" in v:
+        v = v.rsplit(":", 1)[1]
+    v = v.lstrip("vV")
+    try:
+        return int(v)
+    except ValueError:
+        return None
