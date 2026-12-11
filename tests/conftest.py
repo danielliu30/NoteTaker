@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, store
+from app import db, queue, store
 from app.main import app
 
 AUTHOR = {"X-Author-Id": "alice"}
@@ -13,6 +13,11 @@ def client(tmp_path, monkeypatch):
     # (the `with` block runs the lifespan, which creates schema + dirs).
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "notes.db")
     monkeypatch.setattr(store, "BLOB_DIR", tmp_path / "blobs")
+    monkeypatch.setattr(queue, "QUEUE_DIR", tmp_path / "queue")
+    monkeypatch.setattr(queue, "DEAD_DIR", tmp_path / "queue" / "dead")
+    # Keep the background worker asleep; tests drive process_pending()
+    # manually so retries are deterministic.
+    monkeypatch.setenv("BLUESATAQ_WORKER_INTERVAL", "3600")
     with TestClient(app) as c:
         yield c
 

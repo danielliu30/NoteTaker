@@ -1,3 +1,5 @@
+import asyncio
+import os
 import sqlite3
 from contextlib import asynccontextmanager
 
@@ -13,13 +15,24 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse, Response
 
-from app import auth, db, notes
+from app import auth, db, notes, queue
 from app.models import (
     ChunkWrite,
     NoteCreate,
     NoteResponse,
     TitleUpdate,
 )
+
+
+async def _worker_loop() -> None:
+    # Poll the durable queue and replay failed writes. Interval is
+    # configurable; tests set it high and drive process_pending() manually.
+    from app import worker  # deferred: worker imports this module (cycle)
+
+    interval = float(os.environ.get("BLUESATAQ_WORKER_INTERVAL", "0.5"))
+    while True:
+        await worker.process_pending()
+        await asyncio.sleep(interval)
 
 
 @asynccontextmanager
@@ -31,7 +44,11 @@ async def lifespan(app: FastAPI):
         db.init_schema(conn)
     finally:
         conn.close()
-    yield
+    task = asyncio.create_task(_worker_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
 
 
 app = FastAPI(title="bluestaq notes", lifespan=lifespan)
@@ -54,6 +71,39 @@ def conflict_handler(request: Request, exc: notes.VersionConflict):
 @app.exception_handler(notes.BadOffset)
 def bad_offset_handler(request: Request, exc: notes.BadOffset):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+# Infra failures on mutating requests are persisted to the durable queue
+# and acknowledged with 202 — the worker replays them once the failure
+# clears. Reads and worker replays get a plain 500 (nothing to retry).
+_MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+async def _handle_infra_error(request: Request) -> JSONResponse:
+    if (
+        request.method not in _MUTATING_METHODS
+        or request.headers.get("x-internal-replay")
+    ):
+        return JSONResponse(status_code=500, content={"detail": "internal error"})
+    path = request.url.path
+    if request.url.query:
+        path += f"?{request.url.query}"
+    qid = queue.enqueue(
+        request.method, path, dict(request.headers), await request.body()
+    )
+    return JSONResponse(
+        status_code=202, content={"status": "queued", "queue_id": qid}
+    )
+
+
+@app.exception_handler(sqlite3.OperationalError)
+async def db_error_handler(request: Request, exc: sqlite3.OperationalError):
+    return await _handle_infra_error(request)
+
+
+@app.exception_handler(OSError)
+async def os_error_handler(request: Request, exc: OSError):
+    return await _handle_infra_error(request)
 
 
 def get_db():
