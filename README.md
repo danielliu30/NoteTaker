@@ -35,10 +35,35 @@ versioning, immutable versioned blobs, chunked I/O.
   same-version writers can't collide on blob filenames; the CAS clause is
   the real guard and also covers multi-process deployments (untested).
 
+## Multi-tenancy & permissions
+
+Every endpoint is team-scoped (`/teams/{team}/...`) and every caller must
+be an allowlisted member of that team. `X-Author-Id` identifies the member
+(auth stub — real authN would verify a token).
+
+Roles (ordered by capability):
+
+| Role | read | write | delete | manage members |
+|---|---|---|---|---|
+| viewer | ✓ | | | |
+| editor | ✓ | ✓ | | |
+| admin | ✓ | ✓ | ✓ | ✓ |
+
+Non-members and under-privileged members get `403` (we don't distinguish
+which). Membership is managed by admins:
+
+- `PUT /teams/{t}/members/{member}` `{role}` — add/update (upsert)
+- `GET /teams/{t}/members` — list
+- `DELETE /teams/{t}/members/{member}` — remove
+
+Last-admin protection: an admin can't demote or remove the team's final
+admin. Bootstrap admins via env `BLUESATAQ_ADMINS="eng:alice,design:bob"`
+(seeded at startup, idempotent).
+
 ## API
 
-All endpoints require an `X-Author-Id` header (auth stub — identifies the
-author, no real authN/Z). All note endpoints are team-scoped via the path.
+All note endpoints require `X-Author-Id` and team membership; mutations
+additionally require the matching permission.
 
 | Method | Path | Body / params | Returns |
 |---|---|---|---|
@@ -87,10 +112,11 @@ py -3.12 -m venv .venv          # or: python3.12 -m venv .venv
 .venv/Scripts/python -m pytest -q
 ```
 
-65 tests covering CRUD, file upload, binary chunked writes, team scoping,
-optimistic concurrency (incl. a real threaded same-version race → exactly
-one winner), chunked storage across 64 KiB boundaries, auth, cache, and
-the transcription interface.
+93 tests covering CRUD, file upload, binary chunked writes, team scoping,
+role-based permissions and membership management, optimistic concurrency
+(incl. a real threaded same-version race → exactly one winner), chunked
+storage across 64 KiB boundaries with collision-safe writes, idempotent
+creates, the retry queue, auth, cache, and the transcription interface.
 
 ## Configuration
 
@@ -99,10 +125,17 @@ Env vars (all optional):
 - `BLUESATAQ_DATA_DIR` — data directory (default `./data`)
 - `BLUESATAQ_TRANSCRIPTION` — `manual` (default, identity) or `tts` (stub,
   raises `NotImplementedError`)
+- `BLUESATAQ_ADMINS` — comma-separated `team:member` pairs seeded as
+  admins at startup (e.g. `eng:alice,design:bob`)
+- `BLUESATAQ_WORKER_INTERVAL` — retry-queue poll seconds (default `0.5`)
 
 - **zstd compression** — each 64 KiB chunk is zstd-compressed; chunks that
   don't shrink (already-compressed uploads) are stored raw via a 1-byte
   codec flag. Decompression is transparent inside `read_blob_ref`.
+- **Collision-safe blob writes** — chunks are staged in a temp dir and
+  atomically swapped into `v{n}/`, so a rewritten version can't leave
+  stale chunk files corrupting reassembly, and readers never see a
+  partial chunk set.
 - **Durable retry queue** — mutating requests that hit infra failures
   (`sqlite3.OperationalError`, `OSError`) are persisted to
   `data/queue/{id}.{json,bin}` and acknowledged `202`. A background worker
