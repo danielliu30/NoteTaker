@@ -150,21 +150,34 @@ def list_notes(conn, team_id: str, author_id: str | None, q: str | None) -> list
     return [row_to_dict(r) for r in conn.execute(sql, params)]
 
 
-def _bump(conn, team_id: str, note_id: str, expected_version: int,
-          assignments: str, params: list) -> dict:
-    # Compare-and-swap: the UPDATE only lands if the row is still at
-    # expected_version. rowcount == 0 means someone else committed first —
-    # re-read to report the real current version in the 409.
+def _cas_update(conn, team_id: str, note_id: str, expected_version: int,
+                assignments: str, params: list) -> bool:
+    # The UPDATE lands only if the row is still at expected_version.
+    # Returns False on rowcount == 0 (someone else committed first).
+    # Does NOT commit — blob-publishing callers commit after the rename
+    # so the published dir exists before the row can reference it.
     cur = conn.execute(
         f"UPDATE notes SET {assignments}, version = version + 1, "
         "updated_at = ? WHERE id = ? AND team_id = ? AND version = ?",
         (*params, _now(), note_id, team_id, expected_version),
     )
-    if cur.rowcount == 0:
-        row = get_row(conn, team_id, note_id)
-        if row is None:
-            raise NoteNotFound()
-        raise VersionConflict(row["version"])
+    return cur.rowcount > 0
+
+
+def _cas_failed(conn, team_id: str, note_id: str) -> None:
+    # Loser of the CAS: roll back and report the real current version.
+    conn.rollback()
+    row = get_row(conn, team_id, note_id)
+    if row is None:
+        raise NoteNotFound()
+    raise VersionConflict(row["version"])
+
+
+def _bump(conn, team_id: str, note_id: str, expected_version: int,
+          assignments: str, params: list) -> dict:
+    if not _cas_update(conn, team_id, note_id, expected_version,
+                       assignments, params):
+        _cas_failed(conn, team_id, note_id)
     conn.commit()
     return row_to_dict(get_row(conn, team_id, note_id))
 
@@ -195,9 +208,24 @@ def update_content(conn, team_id: str, note_id: str, expected_version: int,
                     f"offset {offset} beyond end of note ({len(current)} bytes)"
                 )
             new_data = current[:offset] + data + current[offset + len(data):]
-        ref = store.write_blob(note_id, row["version"] + 1, new_data)
-        return _bump(conn, team_id, note_id, expected_version,
-                     "blob_ref = ?, size_bytes = ?", [ref, len(new_data)])
+        n = row["version"] + 1
+        # Stage -> CAS (uncommitted) -> publish -> commit. Only the CAS
+        # winner renames into v{n}, so a racing writer in ANOTHER process
+        # can't overwrite this version's blob (the in-process _WRITE_LOCK
+        # doesn't cover cross-process races).
+        tmp = store.stage_blob(note_id, n, new_data)
+        try:
+            if not _cas_update(conn, team_id, note_id, expected_version,
+                               "blob_ref = ?, size_bytes = ?",
+                               [store.blob_ref(note_id, n), len(new_data)]):
+                _cas_failed(conn, team_id, note_id)
+            store.publish_blob(tmp, note_id, n)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            store.discard_blob(tmp)
+            raise
+        return row_to_dict(get_row(conn, team_id, note_id))
 
 
 def update_title(conn, team_id: str, note_id: str, expected_version: int,
@@ -238,9 +266,20 @@ def revert_note(conn, team_id: str, note_id: str, target_version: int,
             raise BadOffset("target_version must be older than current version")
         src_version = _resolve_content_version(note_id, target_version)
         data = store.read_blob_ref(store.blob_ref(note_id, src_version))
-        ref = store.write_blob(note_id, row["version"] + 1, data)
-        return _bump(conn, team_id, note_id, expected_version,
-                     "blob_ref = ?, size_bytes = ?", [ref, len(data)])
+        n = row["version"] + 1
+        tmp = store.stage_blob(note_id, n, data)
+        try:
+            if not _cas_update(conn, team_id, note_id, expected_version,
+                               "blob_ref = ?, size_bytes = ?",
+                               [store.blob_ref(note_id, n), len(data)]):
+                _cas_failed(conn, team_id, note_id)
+            store.publish_blob(tmp, note_id, n)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            store.discard_blob(tmp)
+            raise
+        return row_to_dict(get_row(conn, team_id, note_id))
 
 
 def delete_note(conn, team_id: str, note_id: str, expected_version: int) -> None:

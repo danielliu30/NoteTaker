@@ -224,10 +224,10 @@ Env vars (all optional):
 - **zstd compression** — each 64 KiB chunk is zstd-compressed; chunks that
   don't shrink (already-compressed uploads) are stored raw via a 1-byte
   codec flag. Decompression is transparent inside `read_blob_ref`.
-- **Collision-safe blob writes** — chunks are staged in a temp dir and
-  atomically swapped into `v{n}/`, so a rewritten version can't leave
-  stale chunk files corrupting reassembly, and readers never see a
-  partial chunk set.
+- **Collision-safe blob writes** — chunks are staged in a *unique* temp
+  dir, the version CAS runs first, and only the winning process publishes
+  (atomic swap) into `v{n}/`. Safe across processes, not just threads;
+  readers never see a partial chunk set or a missing dir.
 - **Durable retry queue** — mutating requests that hit infra failures
   (`sqlite3.OperationalError`, `OSError`) are persisted to
   `data/queue/{id}.{json,bin}` and acknowledged `202`. A background worker
@@ -246,9 +246,12 @@ Env vars (all optional):
 
 ## Known limitations / future work
 
-- **Single process assumed.** SQLite + filesystem blobs; the CAS update is
-  correct across processes but blob filename collisions under a true
-  multi-process race are guarded only by the in-process lock.
+- **Multi-process safe, single-node.** Writes are correct across worker
+  processes (proven by `tests/test_multiprocess.py`: 3 real uvicorn
+  processes racing the same note → exactly one winner, clean content) —
+  blobs stage into unique temp dirs and only the CAS winner publishes.
+  But sqlite + the filesystem are node-local: horizontal scaling still
+  needs shared storage or a real DB.
 - **Auth is a stub.** `X-Author-Id` header only; no authN/Z, no per-author
   permissions (any team member can edit any team note).
 - **Replay is at-least-once.** Idempotency keys make creates safe, but a

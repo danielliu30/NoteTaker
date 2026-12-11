@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import uuid
 from pathlib import Path
 
 import zstandard
@@ -53,26 +54,44 @@ def _decode_chunk(buf: bytes) -> bytes:
     return _DECOMPRESSOR.decompress(buf[1:]) if buf[0] == 1 else buf[1:]
 
 
-def write_blob(note_id: str, version: int, data: bytes) -> str:
-    # Chunks are staged in a temp dir and swapped into place only when
-    # complete. This prevents two collision classes:
-    #  - a reader seeing a partially-written chunk set, and
-    #  - a rewritten v{n} leaving stale chunk files behind (reassembly
-    #    reads every c*.bin, so leftovers would corrupt the content).
-    # The swap is safe because the row only references v{n} after the CAS
-    # update commits — nothing reads this dir before then.
+def stage_blob(note_id: str, version: int, data: bytes) -> Path:
+    # Write chunks into a UNIQUE temp dir. The caller publishes via
+    # publish_blob only after winning the version CAS — this is what makes
+    # writes safe across processes: _WRITE_LOCK only serializes threads in
+    # one process, but two workers can race the same v{n}. With unique
+    # staging dirs, a CAS loser simply discards its tmp and can never
+    # clobber the winner's published v{n}.
     final = version_dir(note_id, version)
-    tmp = final.parent / f".{final.name}.tmp"
-    shutil.rmtree(tmp, ignore_errors=True)
+    tmp = final.parent / f".{final.name}.tmp-{uuid.uuid4().hex}"
     tmp.mkdir(parents=True, exist_ok=True)
     for i in range(0, len(data), CHUNK_SIZE):
         name = _chunk_name(i // CHUNK_SIZE)
         chunk_tmp = tmp / (name + ".tmp")
         chunk_tmp.write_bytes(_encode_chunk(data[i : i + CHUNK_SIZE]))
         os.replace(chunk_tmp, tmp / name)
+    return tmp
+
+
+def publish_blob(tmp: Path, note_id: str, version: int) -> str:
+    # Swap the staged dir into v{n}. Only ever called by the process that
+    # won the CAS, so no two writers race this rename. rmtree first keeps
+    # rewritten versions free of stale chunk files (reassembly reads every
+    # c*.bin). The row references v{n} only after the subsequent commit,
+    # and the dir already exists by then — readers never see a gap.
+    final = version_dir(note_id, version)
     shutil.rmtree(final, ignore_errors=True)
     os.replace(tmp, final)
     return blob_ref(note_id, version)
+
+
+def discard_blob(tmp: Path) -> None:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def write_blob(note_id: str, version: int, data: bytes) -> str:
+    # Convenience for callers with no CAS to lose (note creation — the
+    # note_id is a fresh uuid, so v1 can't collide).
+    return publish_blob(stage_blob(note_id, version, data), note_id, version)
 
 
 def read_blob_ref(ref: str) -> bytes:
