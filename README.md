@@ -43,14 +43,16 @@ be an allowlisted member of that team. `X-Author-Id` identifies the member
 
 Roles (ordered by capability):
 
-| Role | read | write | delete | manage members |
-|---|---|---|---|---|
-| viewer | ✓ | | | |
-| editor | ✓ | ✓ | | |
-| admin | ✓ | ✓ | ✓ | ✓ |
+| Role | read | write | delete own | delete any | manage members |
+|---|---|---|---|---|---|
+| viewer | ✓ | | | | |
+| editor | ✓ | ✓ | ✓ | | |
+| admin | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-Non-members and under-privileged members get `403` (we don't distinguish
-which). Membership is managed by admins:
+"Delete" is ownership-based: the note's author may always delete it;
+deleting *other* members' notes requires `admin`. Non-members and
+under-privileged members get `403` (we don't distinguish which).
+Membership is managed by admins:
 
 - `PUT /teams/{t}/members/{member}` `{role}` — add/update (upsert)
 - `GET /teams/{t}/members` — list
@@ -73,7 +75,9 @@ additionally require the matching permission.
 | GET | `/teams/{team}/notes/{id}` | `?offset=&length=`, `Range: bytes=…`, `?raw=1` | full JSON, raw chunk, or full bytes |
 | PUT | `/teams/{team}/notes/{id}/content` | JSON `{offset, data, expected_version}` **or** octet-stream body + `?offset=&expected_version=` | updated metadata + new etag |
 | PATCH | `/teams/{team}/notes/{id}` | `{title, expected_version}` | updated metadata + new etag |
-| DELETE | `/teams/{team}/notes/{id}` | `If-Match` header or `?version=` | `204` |
+| GET | `/teams/{team}/notes/{id}/versions` | — | content versions + current version |
+| POST | `/teams/{team}/notes/{id}/revert` | `{target_version, expected_version}` | note restored as a new version |
+| DELETE | `/teams/{team}/notes/{id}` | `If-Match` header or `?version=` | `204` (author or admin only) |
 
 ### Chunked write semantics
 
@@ -84,6 +88,16 @@ Multi-chunk writes must carry the current `expected_version` each time.
 Whether the caller chunks or sends the whole payload, the blob store splits
 content into 64 KiB chunk files automatically — chunking is an internal
 storage detail, not an API burden.
+
+### Versioning & revert
+
+Every mutation bumps `version` and writes a new immutable blob version;
+old versions are retained. `GET .../versions` lists content versions
+(title-only edits share the previous blob, so content versions are a
+subset). `POST .../revert {target_version, expected_version}` restores the
+content as of `target_version` as a **new** version — undo is append-only,
+never destructive, and still CAS-guarded. `target_version` resolves to the
+latest content version ≤ target.
 
 ### File-format notes
 
