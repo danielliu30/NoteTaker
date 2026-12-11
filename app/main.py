@@ -297,6 +297,7 @@ async def update_content(
     request: Request,
     offset: int | None = Query(default=None, ge=0),
     expected_version: int | None = Query(default=None, ge=1),
+    truncate: bool = Query(default=False),
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(require_perm("write")),
 ):
@@ -308,14 +309,15 @@ async def update_content(
     # accept both a JSON model and a raw octet-stream body on one endpoint.)
     content_type = request.headers.get("content-type", "")
     if "application/octet-stream" in content_type:
-        if offset is None or expected_version is None:
+        if expected_version is None or (offset is None and not truncate):
             raise HTTPException(
                 status_code=400,
-                detail="binary writes require ?offset= and ?expected_version=",
+                detail="binary writes require ?expected_version= and "
+                "?offset= (unless ?truncate=true)",
             )
         return notes.update_content(
-            conn, team_id, note_id, expected_version, offset,
-            await request.body(),
+            conn, team_id, note_id, expected_version, offset or 0,
+            await request.body(), truncate=truncate,
         )
     if "application/json" not in content_type:
         raise HTTPException(
@@ -328,7 +330,7 @@ async def update_content(
         raise HTTPException(status_code=422, detail="invalid chunk write body")
     return notes.update_content(
         conn, team_id, note_id, body.expected_version, body.offset,
-        body.data.encode("utf-8"),
+        body.data.encode("utf-8"), truncate=body.truncate or truncate,
     )
 
 

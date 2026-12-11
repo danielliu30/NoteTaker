@@ -17,6 +17,9 @@ class ChunkWrite(BaseModel):
     offset: int = Field(ge=0)
     data: str
     expected_version: int = Field(ge=1)
+    # truncate=true replaces the ENTIRE content with `data` (offset is
+    # ignored) — needed because chunk writes otherwise can't shrink a note.
+    truncate: bool = False
 
 
 class NoteResponse(BaseModel):

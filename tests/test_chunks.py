@@ -89,6 +89,36 @@ def test_overwrite_partial_span(client):
     assert got["size_bytes"] == 11
 
 
+def test_truncate_replaces_whole_content(client):
+    n = _create(client, content="a much longer original note body")
+    resp = client.put(
+        f"/teams/eng/notes/{n['id']}/content",
+        json={
+            "offset": 0,
+            "data": "short",
+            "expected_version": 1,
+            "truncate": True,
+        },
+        headers=AUTHOR,
+    )
+    assert resp.status_code == 200
+    got = client.get(f"/teams/eng/notes/{n['id']}", headers=AUTHOR).json()
+    assert got["content"] == "short"  # no trailing garbage from old content
+    assert got["size_bytes"] == 5
+
+
+def test_truncate_binary(client):
+    n = _create(client, content="x" * 1000)
+    resp = client.put(
+        f"/teams/eng/notes/{n['id']}/content?expected_version=1&truncate=true",
+        content=b"tiny",
+        headers={**AUTHOR, "Content-Type": "application/octet-stream"},
+    )
+    assert resp.status_code == 200
+    got = client.get(f"/teams/eng/notes/{n['id']}?raw=1", headers=AUTHOR)
+    assert got.content == b"tiny"
+
+
 def test_chunked_write_requires_current_version(client):
     n = _create(client, content="abc")
     _put(client, n["id"], 1, 3, "d")

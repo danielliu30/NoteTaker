@@ -177,18 +177,24 @@ def _check_version(row, expected_version: int) -> None:
 
 
 def update_content(conn, team_id: str, note_id: str, expected_version: int,
-                   offset: int, data: bytes) -> dict:
+                   offset: int, data: bytes, truncate: bool = False) -> dict:
     # Chunk semantics: `data` replaces the bytes starting at `offset`.
     # offset == size appends; offset < size overwrites; offset > size is a
     # gap and rejected. Gaps are rejected because sparse content has no
-    # sensible meaning for notes.
+    # sensible meaning for notes. truncate=True discards the old content
+    # entirely — the only way to shrink a note.
     with _WRITE_LOCK:
         row = get_row(conn, team_id, note_id)
         _check_version(row, expected_version)
-        current = store.read_blob_ref(row["blob_ref"])
-        if offset > len(current):
-            raise BadOffset(f"offset {offset} beyond end of note ({len(current)} bytes)")
-        new_data = current[:offset] + data + current[offset + len(data):]
+        if truncate:
+            new_data = data
+        else:
+            current = store.read_blob_ref(row["blob_ref"])
+            if offset > len(current):
+                raise BadOffset(
+                    f"offset {offset} beyond end of note ({len(current)} bytes)"
+                )
+            new_data = current[:offset] + data + current[offset + len(data):]
         ref = store.write_blob(note_id, row["version"] + 1, new_data)
         return _bump(conn, team_id, note_id, expected_version,
                      "blob_ref = ?, size_bytes = ?", [ref, len(new_data)])
