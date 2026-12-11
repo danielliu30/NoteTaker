@@ -100,6 +100,25 @@ Env vars (all optional):
 - `BLUESATAQ_TRANSCRIPTION` — `manual` (default, identity) or `tts` (stub,
   raises `NotImplementedError`)
 
+- **zstd compression** — each 64 KiB chunk is zstd-compressed; chunks that
+  don't shrink (already-compressed uploads) are stored raw via a 1-byte
+  codec flag. Decompression is transparent inside `read_blob_ref`.
+- **Durable retry queue** — mutating requests that hit infra failures
+  (`sqlite3.OperationalError`, `OSError`) are persisted to
+  `data/queue/{id}.{json,bin}` and acknowledged `202`. A background worker
+  replays them in-process through the ASGI app with exponential backoff
+  (1s→30s cap, max 5 attempts), then dead-letters to `data/queue/dead/`.
+  Filesystem-based so the queue survives SQLite being down and process
+  crashes. `2xx` → ack, `4xx` → dead (deterministic, e.g. 409/404),
+  `5xx`/transport → retry.
+- **Idempotent creates** — every note carries an `idempotency_key`
+  (unique per team): the `Idempotency-Key` header if sent, else a
+  deterministic `sha256` of the operation + payload. A replayed create
+  returns the existing note (`200`) instead of duplicating (`201` = fresh).
+  Updates/deletes can't double-apply anyway — a replay hits the version
+  CAS and gets `409` before touching blobs.
+- **In-process LRU cache** — blob reads cached by immutable `blob_ref`.
+
 ## Known limitations / future work
 
 - **Single process assumed.** SQLite + filesystem blobs; the CAS update is
@@ -107,6 +126,13 @@ Env vars (all optional):
   multi-process race are guarded only by the in-process lock.
 - **Auth is a stub.** `X-Author-Id` header only; no authN/Z, no per-author
   permissions (any team member can edit any team note).
+- **Replay is at-least-once.** Idempotency keys make creates safe, but a
+  request that fails *after* a non-idempotent side effect could still
+  double-apply in theory; CAS versioning bounds this for updates/deletes.
+- **Worker is in-process.** The queue is durable, but replay only runs
+  while the app runs — items persist across crashes and drain on restart.
+- **Queue is single-consumer.** One worker loop per process; multi-instance
+  deployments would need queue claiming (e.g. atomic rename).
 - **Search is `instr()` substring matching** on title — fine at MVP scale.
   Upgrade path: SQLite FTS5 virtual table.
 - **Caching** is a small in-process LRU keyed by immutable `blob_ref`.
