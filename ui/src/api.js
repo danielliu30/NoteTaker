@@ -13,7 +13,8 @@ const store = {
 
 export class ApiError extends Error {
   constructor(status, body) {
-    super(body?.detail || `HTTP ${status}`);
+    const detail = body?.detail;
+    super(typeof detail === "string" ? detail : JSON.stringify(detail ?? `HTTP ${status}`));
     this.status = status;
     this.body = body;
   }
@@ -42,6 +43,7 @@ export const api = {
   createNote: (title) => request("POST", `${team()}/notes`, { json: { title } }),
   uploadNote: (file) => {
     const fd = new FormData();
+    fd.append("title", file.name); // endpoint requires an explicit title
     fd.append("file", file);
     return request("POST", `${team()}/notes/upload`, { body: fd });
   },

@@ -156,8 +156,11 @@ member management (admin), and a built-in API reference panel.
 ```sh
 cd ui
 npm install
-npm run dev        # serves on :5173 — point "API" at your backend
+npm run dev        # serves on :5173
 npm run build      # static bundle in ui/dist
+npm run test:ui    # Playwright smoke: builds app, boots scratch backend,
+                   # drives Chrome through CRUD/conflict/permissions/revert/
+                   # upload/search/member edge cases (19 checks)
 ```
 
 The API base URL is fixed at build time (`VITE_API_URL`, default
