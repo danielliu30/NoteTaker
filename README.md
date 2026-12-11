@@ -145,6 +145,24 @@ py -3.12 -m venv .venv          # or: python3.12 -m venv .venv
 .venv/Scripts/uvicorn app.main:app --reload     # serves on :8000
 ```
 
+## Optional UI
+
+`static/` contains a dependency-free single-page UI (vanilla HTML/CSS/JS,
+no build step). It is **not** served by the API — open it however you like:
+
+```sh
+.venv/Scripts/python -m http.server 8124 --directory static   # then open :8124
+# or just open static/index.html in a browser
+```
+
+In the UI set **API** (default `http://localhost:8000`), **Team**, and
+**Member** (sent as `X-Author-Id`), then Apply. It supports note
+list/search, create, edit+save (whole-content replace via `truncate`),
+rename, file upload, version-history revert, delete, a 409-conflict
+reload path, and a built-in API reference panel. The server has open CORS
+(`allow_origins=["*"]`) purely so the file:// UI can call it — fine for a
+demo, don't ship that to production.
+
 ## Performance notes
 
 Measured on this dev machine via `scripts/bench.py` (medians):

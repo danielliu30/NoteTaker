@@ -13,6 +13,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from app import auth, db, notes, queue
@@ -56,6 +57,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="bluestaq notes", lifespan=lifespan)
+
+# The optional static UI (static/) is opened as plain files and calls this
+# API cross-origin, so CORS must be open. This is a dev/demo service.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.exception_handler(notes.NoteNotFound)

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>bluestaq notes</title>
+  <link rel="stylesheet" href="/ui/style.css" />
+</head>
+<body>
+  <header>
+    <span class="logo">bluestaq</span>
+    <label>API <input id="api-base" placeholder="http://localhost:8000" size="22" /></label>
+    <label>Team <input id="team" placeholder="eng" /></label>
+    <label>Member <input id="author" placeholder="alice" /></label>
+    <button id="apply-identity">Apply</button>
+    <span id="identity-hint" class="hint"></span>
+  </header>
+
+  <div id="app">
+    <aside>
+      <div class="row">
+        <input id="search" placeholder="Search titles…" />
+        <button id="new-note" title="New note">+</button>
+      </div>
+      <ul id="note-list"></ul>
+      <div class="row">
+        <input type="file" id="upload-file" hidden />
+        <button id="upload-btn">Upload file…</button>
+      </div>
+    </aside>
+
+    <main>
+      <div id="empty" class="empty">Select or create a note.</div>
+      <div id="editor" hidden>
+        <div class="editor-head">
+          <input id="note-title" />
+          <span id="note-meta" class="hint"></span>
+        </div>
+        <textarea id="note-content" spellcheck="false"></textarea>
+        <div class="editor-actions">
+          <button id="save" class="primary">Save</button>
+          <select id="revert-target"></select>
+          <button id="revert">Revert</button>
+          <button id="rename">Rename</button>
+          <button id="delete" class="danger">Delete</button>
+          <span id="conflict" class="conflict" hidden>Version conflict —
+            <a href="#" id="reload-note">reload</a></span>
+        </div>
+      </div>
+    </main>
+
+    <aside id="api-panel">
+      <h3>API reference</h3>
+      <div id="api-docs"></div>
+    </aside>
+  </div>
+
+  <script src="/ui/app.js"></script>
+</body>
+</html>
