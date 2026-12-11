@@ -120,10 +120,27 @@ py -3.12 -m venv .venv          # or: python3.12 -m venv .venv
 .venv/Scripts/uvicorn app.main:app --reload     # serves on :8000
 ```
 
+## Performance notes
+
+Measured on this dev machine via `scripts/bench.py` (medians):
+
+- **Codec is free**: zstd encode ~0.006 ms, encode+decode ~0.015 ms per
+  64 KiB chunk — compression is not a bottleneck at note scale.
+- **Blob store**: write 9KB text ~2.3 ms, 1MB random ~15 ms; read+decompress
+  ~0.2 ms / ~2.3 ms — dominated by filesystem I/O, not the codec.
+- **API (TestClient)**: read ~5 ms (1KB) → ~9 ms (1MB, cache-assisted);
+  write ~10 ms → ~30 ms at 1MB — cost scales with payload, mostly blob I/O.
+- **CAS contention**: N writers on one version → exactly 1 succeeds,
+  N−1 get `409`; total time grows ~linearly with losers (each is one
+  failed indexed UPDATE — cheap). The `_WRITE_LOCK` serializes the
+  read-modify-write so losers never write orphan blobs.
+
 ## Test
 
 ```sh
-.venv/Scripts/python -m pytest -q
+.venv/Scripts/python -m pytest -q     # 113 tests: unit + e2e + concurrency
+.venv/Scripts/python scripts/smoke.py # live-server smoke, every endpoint
+.venv/Scripts/python scripts/bench.py # perf probe
 ```
 
 93 tests covering CRUD, file upload, binary chunked writes, team scoping,
