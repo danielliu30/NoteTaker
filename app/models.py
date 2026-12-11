@@ -1,0 +1,38 @@
+from pydantic import BaseModel, Field
+
+
+class NoteCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = ""
+
+
+class TitleUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+
+
+class ChunkWrite(BaseModel):
+    offset: int = Field(ge=0)
+    data: str
+    expected_version: int = Field(ge=1)
+
+
+class NoteResponse(BaseModel):
+    id: str
+    team_id: str
+    author_id: str
+    title: str
+    version: int
+    size_bytes: int
+    created_at: str
+    updated_at: str
+    etag: str
+
+
+class NoteContentResponse(NoteResponse):
+    content: str
+
+
+class ConflictError(BaseModel):
+    detail: str
+    current_version: int
