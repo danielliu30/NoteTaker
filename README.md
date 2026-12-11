@@ -160,8 +160,9 @@ npm run dev        # serves on :5173 — point "API" at your backend
 npm run build      # static bundle in ui/dist
 ```
 
-In the UI set **API** (default `http://localhost:8000`), **Team**, and
-**Member** (sent as `X-Author-Id`), then Apply. The server has open CORS
+The API base URL is fixed at build time (`VITE_API_URL`, default
+`http://localhost:8000`). In the UI set **Team** and **Member** (sent as
+`X-Author-Id`), then Apply. The server has open CORS
 (`allow_origins=["*"]`) purely so the UI can call it cross-origin — fine
 for a demo, don't ship that to production.
 
