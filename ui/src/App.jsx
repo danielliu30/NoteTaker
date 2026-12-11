@@ -6,7 +6,6 @@ import Editor from "./components/Editor.jsx";
 import SidePanel from "./components/SidePanel.jsx";
 
 export default function App() {
-  const [apiBase, setApiBase] = useState(api.store.api);
   const [team, setTeam] = useState(api.store.team);
   const [author, setAuthor] = useState(api.store.author);
   const [notes, setNotes] = useState([]);
@@ -53,13 +52,12 @@ export default function App() {
   }, [notify]);
 
   const applyIdentity = useCallback(() => {
-    api.store.api = apiBase;
     api.store.team = team;
     api.store.author = author;
     setNote(null);
     refreshNotes();
     refreshMembers();
-  }, [apiBase, team, author, refreshNotes, refreshMembers]);
+  }, [team, author, refreshNotes, refreshMembers]);
 
   useEffect(() => { refreshNotes(); refreshMembers(); }, []); // eslint-disable-line
   useEffect(() => {
@@ -143,7 +141,6 @@ export default function App() {
   return (
     <div className="app">
       <TopBar
-        apiBase={apiBase} setApiBase={setApiBase}
         team={team} setTeam={setTeam}
         author={author} setAuthor={setAuthor}
         onApply={applyIdentity}

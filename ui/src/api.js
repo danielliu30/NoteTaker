@@ -2,8 +2,9 @@
 // URL / team / member live in localStorage so the UI survives reloads.
 
 const store = {
-  get api() { return localStorage.getItem("bt_api") || "http://localhost:8000"; },
-  set api(v) { localStorage.setItem("bt_api", v); },
+  // API base is fixed at build time via VITE_API_URL (default :8000);
+  // team/member are user-facing identity, persisted across reloads.
+  api: import.meta.env.VITE_API_URL || "http://localhost:8000",
   get team() { return localStorage.getItem("bt_team") || "eng"; },
   set team(v) { localStorage.setItem("bt_team", v); },
   get author() { return localStorage.getItem("bt_author") || ""; },
