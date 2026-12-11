@@ -79,6 +79,22 @@ additionally require the matching permission.
 | POST | `/teams/{team}/notes/{id}/revert` | `{target_version, expected_version}` | note restored as a new version |
 | DELETE | `/teams/{team}/notes/{id}` | `If-Match` header or `?version=` | `204` (author or admin only) |
 
+### Response contract
+
+Every response is one of three shapes — clients can rely on this:
+
+- **Success** → the resource JSON (`NoteResponse`, `NoteDetailResponse`,
+  `MemberResponse`, `VersionsResponse`), a bare array for lists, `204`
+  empty for deletes, `202 {status:"queued", queue_id}` for deferred
+  writes, or `application/octet-stream` for byte-range/raw reads.
+- **Failure** → always `{"detail": <string>}` plus optional context
+  fields: `current_version` on `409`, `errors` (field-level list) on
+  `422`. `detail` is *always* a string — validation errors are
+  normalized into this envelope.
+- **Outcome is carried by the status code**: `2xx` committed, `202`
+  queued for retry, `4xx` rejected (fix and resend — `409` includes the
+  current version to retry against), `5xx` server error.
+
 ### Accepted input formats (explicit)
 
 Every endpoint accepts exactly the media types below; anything else is

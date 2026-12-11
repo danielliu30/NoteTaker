@@ -157,8 +157,11 @@ def test_write_vs_delete_across_processes(workers):
         futs += [ex.submit(delete, i) for i in range(3)]
         codes = [f.result() for f in futs]
 
-    # Exactly one mutation may win; everything else is 409/404.
-    assert codes.count(200) == 1
+    # Exactly one mutation wins — a write (200) XOR the delete (204).
+    # Losers get 409 if a write won first (stale version) or 404 if the
+    # delete committed first (note gone) — both are correct outcomes.
+    winners = [c for c in codes if c in (200, 204)]
+    assert len(winners) == 1, f"expected one winner: {codes}"
     assert all(c in (200, 204, 404, 409) for c in codes)
 
     # Final state must be consistent: either the note is gone, or it

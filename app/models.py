@@ -34,6 +34,10 @@ class NoteResponse(BaseModel):
     etag: str
 
 
+class NoteDetailResponse(NoteResponse):
+    content: str
+
+
 class ConflictError(BaseModel):
     detail: str
     current_version: int
@@ -56,3 +60,8 @@ class MemberResponse(BaseModel):
 class RevertRequest(BaseModel):
     target_version: int = Field(ge=1)
     expected_version: int = Field(ge=1)
+
+
+class VersionsResponse(BaseModel):
+    versions: list[int]
+    current_version: int

@@ -95,3 +95,15 @@ def test_list_notes_filters(client):
     assert len(resp.json()) == 2
     resp = client.get("/teams/eng/notes?author_id=bob", headers=AUTHOR)
     assert resp.json() == []
+
+
+def test_validation_error_shape_is_consistent(client):
+    # Every error body uses {"detail": str}; FastAPI's default 422 puts an
+    # array in detail — the handler normalizes it.
+    r = client.post(
+        "/teams/eng/notes", json={"title": ""}, headers=AUTHOR
+    )
+    assert r.status_code == 422
+    body = r.json()
+    assert isinstance(body["detail"], str)
+    assert "errors" in body

@@ -13,6 +13,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
@@ -22,9 +23,11 @@ from app.models import (
     MemberResponse,
     MemberUpsert,
     NoteCreate,
+    NoteDetailResponse,
     NoteResponse,
     RevertRequest,
     TitleUpdate,
+    VersionsResponse,
 )
 
 
@@ -85,6 +88,17 @@ def conflict_handler(request: Request, exc: notes.VersionConflict):
 @app.exception_handler(notes.BadOffset)
 def bad_offset_handler(request: Request, exc: notes.BadOffset):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.exception_handler(RequestValidationError)
+def validation_handler(request: Request, exc: RequestValidationError):
+    # Normalize FastAPI's default {"detail": [{loc,msg,...}]} into the same
+    # envelope every other error uses: detail is always a string, field
+    # errors ride along in "errors".
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "request validation failed", "errors": exc.errors()},
+    )
 
 
 @app.exception_handler(notes.PayloadTooLarge)
@@ -271,7 +285,10 @@ def _chunk_response(data: bytes, meta: dict, start: int, end: int) -> Response:
     )
 
 
-@app.get("/teams/{team_id}/notes/{note_id}")
+@app.get(
+    "/teams/{team_id}/notes/{note_id}",
+    response_model=NoteDetailResponse,
+)
 def get_note(
     team_id: str,
     note_id: str,
@@ -412,7 +429,10 @@ def delete_note(
     return Response(status_code=204)
 
 
-@app.get("/teams/{team_id}/notes/{note_id}/versions")
+@app.get(
+    "/teams/{team_id}/notes/{note_id}/versions",
+    response_model=VersionsResponse,
+)
 def note_versions(
     team_id: str,
     note_id: str,
