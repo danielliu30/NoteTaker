@@ -64,6 +64,17 @@ def test_range_header_read(client):
     assert resp.headers["content-range"] == "bytes 0-4/11"
 
 
+def test_range_header_suffix_reads_last_bytes(client):
+    # RFC 7233 suffix form: bytes=-N means the LAST N bytes, not the first.
+    n = _create(client, content="hello world")
+    resp = client.get(
+        f"/teams/eng/notes/{n['id']}",
+        headers={**AUTHOR, "Range": "bytes=-5"},
+    )
+    assert resp.content == b"world"
+    assert resp.headers["content-range"] == "bytes 6-10/11"
+
+
 def test_write_offset_beyond_size_rejected(client):
     n = _create(client, content="abc")
     resp = _put(client, n["id"], 1, offset=10, data="x")

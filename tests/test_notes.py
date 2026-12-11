@@ -107,3 +107,20 @@ def test_validation_error_shape_is_consistent(client):
     body = r.json()
     assert isinstance(body["detail"], str)
     assert "errors" in body
+
+
+def test_versions_excludes_uncommitted_orphan_blobs(client):
+    # A crashed writer can leave a v{n} dir the row never referenced
+    # (publish succeeded, commit didn't). /versions must only list
+    # committed history — an orphan is not a revert target.
+    from app import store
+
+    n = client.post(
+        "/teams/eng/notes", json={"title": "n", "content": "v1"}, headers=AUTHOR
+    ).json()
+    store.write_blob(n["id"], 99, b"orphaned content")
+    r = client.get(f"/teams/eng/notes/{n['id']}/versions", headers=AUTHOR)
+    assert r.status_code == 200
+    body = r.json()
+    assert 99 not in body["versions"]
+    assert body["versions"] == [1]

@@ -330,7 +330,13 @@ def parse_range_header(value: str | None, size: int):
         return None
     start_s, _, end_s = spec.partition("-")
     try:
-        start = int(start_s) if start_s else 0
+        if not start_s:
+            # Suffix form "bytes=-N" (RFC 7233): the LAST N bytes.
+            n = int(end_s)
+            if n <= 0:
+                return None
+            return max(0, size - n), size
+        start = int(start_s)
         end = int(end_s) + 1 if end_s else size
     except ValueError:
         return None

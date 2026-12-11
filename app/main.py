@@ -442,8 +442,14 @@ def note_versions(
     row = notes.get_row(conn, team_id, note_id)
     if row is None:
         raise notes.NoteNotFound()
+    # Only versions the row has actually committed are real history. A
+    # crashed writer can leave an orphaned v{n} dir (publish succeeded,
+    # commit didn't) — listing it would offer a revert target that was
+    # never committed content.
     return {
-        "versions": notes.content_versions(note_id),
+        "versions": [
+            v for v in notes.content_versions(note_id) if v <= row["version"]
+        ],
         "current_version": row["version"],
     }
 
@@ -488,22 +494,30 @@ def upsert_member(
     author: str = Depends(require_admin),
 ):
     # Add or change a member's role. Last-admin protection: an admin can't
-    # demote/remove themselves if they're the only admin.
-    existing = auth.member_role(conn, team_id, member_id)
-    if (
-        existing == "admin"
-        and body.role != "admin"
-        and _admin_count(conn, team_id) <= 1
-    ):
-        raise HTTPException(status_code=400, detail="cannot demote last admin")
-    conn.execute(
-        """INSERT INTO memberships (team_id, member_id, role, created_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(team_id, member_id)
-           DO UPDATE SET role = excluded.role""",
-        (team_id, member_id, body.role, _now_iso()),
-    )
-    conn.commit()
+    # demote/remove themselves if they're the only admin. BEGIN IMMEDIATE
+    # takes the write lock up front so the admin-count check and the write
+    # are one serialized transaction — otherwise two admins demoting each
+    # other concurrently could both pass the check and leave zero admins.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        existing = auth.member_role(conn, team_id, member_id)
+        if (
+            existing == "admin"
+            and body.role != "admin"
+            and _admin_count(conn, team_id) <= 1
+        ):
+            raise HTTPException(status_code=400, detail="cannot demote last admin")
+        conn.execute(
+            """INSERT INTO memberships (team_id, member_id, role, created_at)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(team_id, member_id)
+               DO UPDATE SET role = excluded.role""",
+            (team_id, member_id, body.role, _now_iso()),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     row = conn.execute(
         "SELECT * FROM memberships WHERE team_id = ? AND member_id = ?",
         (team_id, member_id),
@@ -531,15 +545,28 @@ def remove_member(
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(require_admin),
 ):
-    if member_id == author and _admin_count(conn, team_id) <= 1:
-        raise HTTPException(status_code=400, detail="cannot remove last admin")
-    cur = conn.execute(
-        "DELETE FROM memberships WHERE team_id = ? AND member_id = ?",
-        (team_id, member_id),
-    )
-    if cur.rowcount == 0:
-        raise HTTPException(status_code=404, detail="member not found")
-    conn.commit()
+    # Same serialized transaction as upsert: check + delete must be atomic
+    # or concurrent removals could strand the team with no admin.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        # Block removing the last admin — whether it's yourself or the
+        # other admin removing you (a race two admins could otherwise run
+        # to zero admins). Inside BEGIN IMMEDIATE so the count is stable.
+        if (
+            auth.member_role(conn, team_id, member_id) == "admin"
+            and _admin_count(conn, team_id) <= 1
+        ):
+            raise HTTPException(status_code=400, detail="cannot remove last admin")
+        cur = conn.execute(
+            "DELETE FROM memberships WHERE team_id = ? AND member_id = ?",
+            (team_id, member_id),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="member not found")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     return Response(status_code=204)
 
 
