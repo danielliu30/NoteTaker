@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app import store
+from app.cache import blob_cache
 from app.models import NoteCreate
 
 
@@ -81,11 +82,15 @@ def get_note(conn, team_id: str, note_id: str):
     row = get_row(conn, team_id, note_id)
     if row is None:
         return None
-    try:
-        data = store.read_blob_ref(row["blob_ref"])
-    except FileNotFoundError:
-        # Row committed but blob deleted by a racing delete — treat as gone.
-        return None
+    ref = row["blob_ref"]
+    data = blob_cache.get(ref)
+    if data is None:
+        try:
+            data = store.read_blob_ref(ref)
+        except FileNotFoundError:
+            # Row committed but blob deleted by a racing delete — treat as gone.
+            return None
+        blob_cache.put(ref, data)
     return row_to_dict(row), data
 
 
