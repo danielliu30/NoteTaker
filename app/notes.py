@@ -52,3 +52,28 @@ def create_note(conn, team_id: str, author_id: str, body: NoteCreate) -> dict:
     )
     conn.commit()
     return row_to_dict(get_row(conn, team_id, note_id))
+
+
+def get_note(conn, team_id: str, note_id: str):
+    # Returns (metadata_dict, content_bytes) or None if not found in team.
+    row = get_row(conn, team_id, note_id)
+    if row is None:
+        return None
+    data = store.read_blob(note_id, row["version"])
+    return row_to_dict(row), data
+
+
+def list_notes(conn, team_id: str, author_id: str | None, q: str | None) -> list[dict]:
+    # Metadata only — never touches blob storage, so listing stays cheap
+    # regardless of note size. instr() gives case-insensitive substring
+    # search without LIKE wildcard-escaping headaches.
+    sql = "SELECT * FROM notes WHERE team_id = ?"
+    params: list = [team_id]
+    if author_id:
+        sql += " AND author_id = ?"
+        params.append(author_id)
+    if q:
+        sql += " AND instr(lower(title), lower(?)) > 0"
+        params.append(q)
+    sql += " ORDER BY updated_at DESC"
+    return [row_to_dict(r) for r in conn.execute(sql, params)]

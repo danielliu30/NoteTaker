@@ -36,3 +36,62 @@ def test_create_note_rejects_empty_title(client):
         "/teams/eng/notes", json={"title": ""}, headers=AUTHOR
     )
     assert resp.status_code == 422
+
+
+def _create(client, team="eng", title="n", content=""):
+    resp = client.post(
+        f"/teams/{team}/notes",
+        json={"title": title, "content": content},
+        headers=AUTHOR,
+    )
+    assert resp.status_code == 201
+    return resp.json()
+
+
+def test_get_note_returns_content(client):
+    n = _create(client, content="hello world")
+    resp = client.get(f"/teams/eng/notes/{n['id']}", headers=AUTHOR)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["content"] == "hello world"
+    assert body["version"] == 1
+
+
+def test_get_note_cross_team_is_404(client):
+    n = _create(client, team="eng")
+    resp = client.get(f"/teams/design/notes/{n['id']}", headers=AUTHOR)
+    assert resp.status_code == 404
+
+
+def test_get_note_missing_is_404(client):
+    resp = client.get("/teams/eng/notes/nope", headers=AUTHOR)
+    assert resp.status_code == 404
+
+
+def test_list_notes_metadata_only(client):
+    _create(client, title="alpha", content="x" * 100)
+    _create(client, title="beta")
+    resp = client.get("/teams/eng/notes", headers=AUTHOR)
+    assert resp.status_code == 200
+    items = resp.json()
+    assert len(items) == 2
+    assert all("content" not in i for i in items)
+    assert {i["title"] for i in items} == {"alpha", "beta"}
+
+
+def test_list_notes_scoped_to_team(client):
+    _create(client, team="eng")
+    _create(client, team="design")
+    resp = client.get("/teams/eng/notes", headers=AUTHOR)
+    assert len(resp.json()) == 1
+
+
+def test_list_notes_filters(client):
+    _create(client, title="standup notes")
+    _create(client, title="retro")
+    resp = client.get("/teams/eng/notes?q=STAND", headers=AUTHOR)
+    assert [i["title"] for i in resp.json()] == ["standup notes"]
+    resp = client.get("/teams/eng/notes?author_id=alice", headers=AUTHOR)
+    assert len(resp.json()) == 2
+    resp = client.get("/teams/eng/notes?author_id=bob", headers=AUTHOR)
+    assert resp.json() == []

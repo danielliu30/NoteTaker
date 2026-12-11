@@ -1,10 +1,14 @@
 import sqlite3
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Query
 
 from app import auth, db, notes
-from app.models import NoteCreate, NoteResponse
+from app.models import (
+    NoteContentResponse,
+    NoteCreate,
+    NoteResponse,
+)
 
 
 @asynccontextmanager
@@ -48,3 +52,30 @@ def create_note(
     author_id: str = Depends(auth.get_author_id),
 ):
     return notes.create_note(conn, team_id, author_id, body)
+
+
+@app.get("/teams/{team_id}/notes", response_model=list[NoteResponse])
+def list_notes(
+    team_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(auth.get_author_id),
+    author_id: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+):
+    return notes.list_notes(conn, team_id, author_id, q)
+
+
+@app.get("/teams/{team_id}/notes/{note_id}", response_model=NoteContentResponse)
+def get_note(
+    team_id: str,
+    note_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(auth.get_author_id),
+):
+    result = notes.get_note(conn, team_id, note_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="note not found")
+    meta, data = result
+    # errors="replace" keeps a corrupt/partial UTF-8 blob from 500ing;
+    # byte-exact reads are available via chunked reads.
+    return {**meta, "content": data.decode("utf-8", errors="replace")}
