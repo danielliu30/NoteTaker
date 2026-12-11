@@ -300,13 +300,12 @@ async def update_content(
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(require_perm("write")),
 ):
-    # Two wire formats for the same operation:
-    #  - JSON {offset, data, expected_version} for text notes
-    #  - application/octet-stream body + ?offset=&expected_version= for
-    #    binary/file content. Chunking is the caller's choice either way;
-    #    the store chunks internally regardless of payload size.
-    # The body is parsed manually because FastAPI can't accept both a JSON
-    # model and a raw octet-stream body on one endpoint.
+    # Accepted input formats for note content:
+    #  - application/json: {offset, data, expected_version} — `data` is a
+    #    string, stored as UTF-8 bytes
+    #  - application/octet-stream: raw bytes body + ?offset=&expected_version=
+    # Anything else -> 415. (Body is parsed manually because FastAPI can't
+    # accept both a JSON model and a raw octet-stream body on one endpoint.)
     content_type = request.headers.get("content-type", "")
     if "application/octet-stream" in content_type:
         if offset is None or expected_version is None:
@@ -317,6 +316,11 @@ async def update_content(
         return notes.update_content(
             conn, team_id, note_id, expected_version, offset,
             await request.body(),
+        )
+    if "application/json" not in content_type:
+        raise HTTPException(
+            status_code=415,
+            detail="content-type must be application/json or application/octet-stream",
         )
     try:
         body = ChunkWrite.model_validate(await request.json())

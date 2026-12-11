@@ -70,6 +70,16 @@ def test_binary_write_requires_params(client):
     assert resp.status_code == 400
 
 
+def test_unsupported_content_type_415(client):
+    n = _create(client)
+    resp = client.put(
+        f"/teams/eng/notes/{n['id']}/content",
+        content=b"plain text body",
+        headers={**AUTHOR, "Content-Type": "text/plain"},
+    )
+    assert resp.status_code == 415
+
+
 def test_json_write_still_works(client):
     n = _create(client, content="ab")
     resp = client.put(

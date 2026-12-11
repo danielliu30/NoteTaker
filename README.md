@@ -79,6 +79,31 @@ additionally require the matching permission.
 | POST | `/teams/{team}/notes/{id}/revert` | `{target_version, expected_version}` | note restored as a new version |
 | DELETE | `/teams/{team}/notes/{id}` | `If-Match` header or `?version=` | `204` (author or admin only) |
 
+### Accepted input formats (explicit)
+
+Every endpoint accepts exactly the media types below; anything else is
+rejected (`415`/`422`). All text is UTF-8; binary bodies are raw bytes.
+Offsets and lengths are **byte offsets** into the stored content.
+
+| Endpoint | Accepted `Content-Type` | Body | Notes |
+|---|---|---|---|
+| `POST /teams/{t}/notes` | `application/json` | `{"title": str, "content": str}` — `content` optional, default `""` | title 1–200 chars |
+| `POST /teams/{t}/notes/upload` | `multipart/form-data` | form field `title` (str) + `file` (any bytes, any format) | file bytes stored verbatim |
+| `PUT /teams/{t}/notes/{id}/content` | `application/json` | `{"offset": int≥0, "data": str, "expected_version": int≥1}` | `data` stored as UTF-8; replaces `len(data)` bytes at `offset` |
+| `PUT /teams/{t}/notes/{id}/content` | `application/octet-stream` | raw bytes body; `?offset=&expected_version=` query params required | byte-exact binary writes |
+| `PUT /teams/{t}/notes/{id}/content` | anything else | — | `415 Unsupported Media Type` |
+| `PATCH /teams/{t}/notes/{id}` | `application/json` | `{"title": str, "expected_version": int≥1}` | title edit, CAS-guarded |
+| `POST /teams/{t}/notes/{id}/revert` | `application/json` | `{"target_version": int≥1, "expected_version": int≥1}` | restore as new version |
+| `PUT /teams/{t}/members/{m}` | `application/json` | `{"role": "viewer"\|"editor"\|"admin"}` | admin only |
+| `DELETE /teams/{t}/notes/{id}` | — (no body) | version via `If-Match` header or `?version=` | author or admin |
+
+**Output formats** for `GET /notes/{id}`: default `application/json`
+(`{..., "content": str}` UTF-8, invalid sequences replaced); `?offset=&length=`
+or `Range: bytes=…` → `application/octet-stream` slice +
+`X-Note-Version`/`X-Note-Size`/`Content-Range` headers; `?raw=1` → full
+`application/octet-stream` body. `GET /notes` always returns JSON metadata
+only (no content).
+
 ### Chunked write semantics
 
 `PUT .../content` replaces `len(data)` bytes starting at `offset` (byte
