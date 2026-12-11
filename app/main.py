@@ -1,7 +1,16 @@
 import sqlite3
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import JSONResponse, Response
 
 from app import auth, db, notes
@@ -72,7 +81,29 @@ def create_note(
     conn: sqlite3.Connection = Depends(get_db),
     author_id: str = Depends(auth.get_author_id),
 ):
-    return notes.create_note(conn, team_id, author_id, body)
+    return notes.create_note(
+        conn, team_id, author_id, body.title, body.content.encode("utf-8")
+    )
+
+
+@app.post(
+    "/teams/{team_id}/notes/upload",
+    status_code=201,
+    response_model=NoteResponse,
+)
+def upload_note(
+    team_id: str,
+    title: str = Form(...),
+    file: UploadFile = File(...),
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(auth.get_author_id),
+):
+    # File-format capture: the uploaded bytes become the note body verbatim
+    # (any format — text, markdown, images, audio for later transcription).
+    # Content is chunked internally by the blob store.
+    return notes.create_note(
+        conn, team_id, author, title, file.file.read()
+    )
 
 
 @app.get("/teams/{team_id}/notes", response_model=list[NoteResponse])
@@ -110,6 +141,7 @@ def get_note(
     author: str = Depends(auth.get_author_id),
     offset: int | None = Query(default=None, ge=0),
     length: int | None = Query(default=None, gt=0),
+    raw: bool = Query(default=False),
 ):
     result = notes.get_note(conn, team_id, note_id)
     if result is None:
@@ -128,6 +160,18 @@ def get_note(
     rng = notes.parse_range_header(request.headers.get("range"), len(data))
     if rng is not None:
         return _chunk_response(data, meta, *rng)
+    if raw:
+        # Full-content binary download (e.g. a file-format note).
+        headers = {
+            "X-Note-Version": str(meta["version"]),
+            "X-Note-Size": str(len(data)),
+            "ETag": f'"{meta["etag"]}"',
+        }
+        if data:
+            headers["Content-Range"] = f"bytes 0-{len(data) - 1}/{len(data)}"
+        return Response(
+            content=data, media_type="application/octet-stream", headers=headers
+        )
 
     # errors="replace" keeps a corrupt/partial UTF-8 blob from 500ing;
     # byte-exact reads are available via chunked reads.
@@ -138,13 +182,37 @@ def get_note(
     "/teams/{team_id}/notes/{note_id}/content",
     response_model=NoteResponse,
 )
-def update_content(
+async def update_content(
     team_id: str,
     note_id: str,
-    body: ChunkWrite,
+    request: Request,
+    offset: int | None = Query(default=None, ge=0),
+    expected_version: int | None = Query(default=None, ge=1),
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(auth.get_author_id),
 ):
+    # Two wire formats for the same operation:
+    #  - JSON {offset, data, expected_version} for text notes
+    #  - application/octet-stream body + ?offset=&expected_version= for
+    #    binary/file content. Chunking is the caller's choice either way;
+    #    the store chunks internally regardless of payload size.
+    # The body is parsed manually because FastAPI can't accept both a JSON
+    # model and a raw octet-stream body on one endpoint.
+    content_type = request.headers.get("content-type", "")
+    if "application/octet-stream" in content_type:
+        if offset is None or expected_version is None:
+            raise HTTPException(
+                status_code=400,
+                detail="binary writes require ?offset= and ?expected_version=",
+            )
+        return notes.update_content(
+            conn, team_id, note_id, expected_version, offset,
+            await request.body(),
+        )
+    try:
+        body = ChunkWrite.model_validate(await request.json())
+    except Exception:
+        raise HTTPException(status_code=422, detail="invalid chunk write body")
     return notes.update_content(
         conn, team_id, note_id, body.expected_version, body.offset,
         body.data.encode("utf-8"),

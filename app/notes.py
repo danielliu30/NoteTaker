@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 
 from app import store
 from app.cache import blob_cache
-from app.models import NoteCreate
 
 
 class NoteNotFound(Exception):
@@ -50,11 +49,11 @@ def get_row(conn, team_id: str, note_id: str):
     ).fetchone()
 
 
-def create_note(conn, team_id: str, author_id: str, body: NoteCreate) -> dict:
+def create_note(conn, team_id: str, author_id: str, title: str,
+                data: bytes) -> dict:
     note_id = uuid.uuid4().hex
-    data = body.content.encode("utf-8")
     # Write the v1 blob before inserting the row so the row never points at
-    # a blob that doesn't exist.
+    # a blob that doesn't exist. write_blob chunks large content internally.
     ref = store.write_blob(note_id, 1, data)
     now = _now()
     conn.execute(
@@ -66,7 +65,7 @@ def create_note(conn, team_id: str, author_id: str, body: NoteCreate) -> dict:
             note_id,
             team_id,
             author_id,
-            body.title,
+            title,
             ref,
             len(data),
             now,
