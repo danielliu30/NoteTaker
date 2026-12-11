@@ -1,8 +1,30 @@
+import threading
 import uuid
 from datetime import datetime, timezone
 
 from app import store
 from app.models import NoteCreate
+
+
+class NoteNotFound(Exception):
+    pass
+
+
+class VersionConflict(Exception):
+    def __init__(self, current_version: int):
+        self.current_version = current_version
+        super().__init__(f"version conflict, current version is {current_version}")
+
+
+class BadOffset(Exception):
+    pass
+
+
+# Serializes read-modify-write sequences in this process so two writers can't
+# interleave blob writes for the same note. The CAS UPDATE below is still the
+# real guard — this lock just keeps the common single-process case clean and
+# prevents orphaned v{n}.bin collisions.
+_WRITE_LOCK = threading.Lock()
 
 
 def _now() -> str:
@@ -32,7 +54,7 @@ def create_note(conn, team_id: str, author_id: str, body: NoteCreate) -> dict:
     data = body.content.encode("utf-8")
     # Write the v1 blob before inserting the row so the row never points at
     # a blob that doesn't exist.
-    store.write_blob(note_id, 1, data)
+    ref = store.write_blob(note_id, 1, data)
     now = _now()
     conn.execute(
         """INSERT INTO notes
@@ -44,7 +66,7 @@ def create_note(conn, team_id: str, author_id: str, body: NoteCreate) -> dict:
             team_id,
             author_id,
             body.title,
-            f"blobs/{note_id}/v1.bin",
+            ref,
             len(data),
             now,
             now,
@@ -59,7 +81,11 @@ def get_note(conn, team_id: str, note_id: str):
     row = get_row(conn, team_id, note_id)
     if row is None:
         return None
-    data = store.read_blob(note_id, row["version"])
+    try:
+        data = store.read_blob_ref(row["blob_ref"])
+    except FileNotFoundError:
+        # Row committed but blob deleted by a racing delete — treat as gone.
+        return None
     return row_to_dict(row), data
 
 
@@ -77,3 +103,58 @@ def list_notes(conn, team_id: str, author_id: str | None, q: str | None) -> list
         params.append(q)
     sql += " ORDER BY updated_at DESC"
     return [row_to_dict(r) for r in conn.execute(sql, params)]
+
+
+def _bump(conn, team_id: str, note_id: str, expected_version: int,
+          assignments: str, params: list) -> dict:
+    # Compare-and-swap: the UPDATE only lands if the row is still at
+    # expected_version. rowcount == 0 means someone else committed first —
+    # re-read to report the real current version in the 409.
+    cur = conn.execute(
+        f"UPDATE notes SET {assignments}, version = version + 1, "
+        "updated_at = ? WHERE id = ? AND team_id = ? AND version = ?",
+        (*params, _now(), note_id, team_id, expected_version),
+    )
+    if cur.rowcount == 0:
+        row = get_row(conn, team_id, note_id)
+        if row is None:
+            raise NoteNotFound()
+        raise VersionConflict(row["version"])
+    conn.commit()
+    return row_to_dict(get_row(conn, team_id, note_id))
+
+
+def _check_version(row, expected_version: int) -> None:
+    if row is None:
+        raise NoteNotFound()
+    if row["version"] != expected_version:
+        raise VersionConflict(row["version"])
+
+
+def update_content(conn, team_id: str, note_id: str, expected_version: int,
+                   offset: int, data: bytes) -> dict:
+    # Chunk semantics: `data` replaces the bytes starting at `offset`.
+    # offset == size appends; offset < size overwrites; offset > size is a
+    # gap and rejected. Gaps are rejected because sparse content has no
+    # sensible meaning for notes.
+    with _WRITE_LOCK:
+        row = get_row(conn, team_id, note_id)
+        _check_version(row, expected_version)
+        current = store.read_blob_ref(row["blob_ref"])
+        if offset > len(current):
+            raise BadOffset(f"offset {offset} beyond end of note ({len(current)} bytes)")
+        new_data = current[:offset] + data + current[offset + len(data):]
+        ref = store.write_blob(note_id, row["version"] + 1, new_data)
+        return _bump(conn, team_id, note_id, expected_version,
+                     "blob_ref = ?, size_bytes = ?", [ref, len(new_data)])
+
+
+def update_title(conn, team_id: str, note_id: str, expected_version: int,
+                 title: str) -> dict:
+    # Title-only edit: bumps version for optimistic concurrency but reuses
+    # the existing blob — blob_ref on the row stays valid.
+    with _WRITE_LOCK:
+        row = get_row(conn, team_id, note_id)
+        _check_version(row, expected_version)
+        return _bump(conn, team_id, note_id, expected_version,
+                     "title = ?", [title])
