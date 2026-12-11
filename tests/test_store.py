@@ -40,6 +40,18 @@ def test_incompressible_chunk_stores_raw(blob_dir):
     assert store.read_blob_ref(ref) == data
 
 
+def test_rewrite_same_version_leaves_no_stale_chunks(blob_dir):
+    # Simulates a retried/orphaned write hitting the same version dir:
+    # the second (shorter) write must not leave the first write's chunks.
+    big = b"x" * (store.CHUNK_SIZE * 2 + 5)
+    store.write_blob("n1", 1, big)
+    store.write_blob("n1", 1, b"short")
+    ref = store.blob_ref("n1", 1)
+    assert store.read_blob_ref(ref) == b"short"
+    d = store.BLOB_DIR / ref
+    assert [p.name for p in d.iterdir()] == ["c000000.bin"]
+
+
 def test_read_range_across_chunk_boundary(blob_dir):
     data = b"a" * store.CHUNK_SIZE + b"b" * 100
     ref = store.write_blob("n1", 1, data)

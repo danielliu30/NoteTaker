@@ -54,16 +54,24 @@ def _decode_chunk(buf: bytes) -> bytes:
 
 
 def write_blob(note_id: str, version: int, data: bytes) -> str:
-    # Split into CHUNK_SIZE files, compress each, write via tmp+rename so a
-    # reader never sees a partial chunk. Empty content produces an empty
-    # dir, which reads back as b"".
-    d = version_dir(note_id, version)
-    d.mkdir(parents=True, exist_ok=True)
+    # Chunks are staged in a temp dir and swapped into place only when
+    # complete. This prevents two collision classes:
+    #  - a reader seeing a partially-written chunk set, and
+    #  - a rewritten v{n} leaving stale chunk files behind (reassembly
+    #    reads every c*.bin, so leftovers would corrupt the content).
+    # The swap is safe because the row only references v{n} after the CAS
+    # update commits — nothing reads this dir before then.
+    final = version_dir(note_id, version)
+    tmp = final.parent / f".{final.name}.tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
     for i in range(0, len(data), CHUNK_SIZE):
         name = _chunk_name(i // CHUNK_SIZE)
-        tmp = d / (name + ".tmp")
-        tmp.write_bytes(_encode_chunk(data[i : i + CHUNK_SIZE]))
-        os.replace(tmp, d / name)
+        chunk_tmp = tmp / (name + ".tmp")
+        chunk_tmp.write_bytes(_encode_chunk(data[i : i + CHUNK_SIZE]))
+        os.replace(chunk_tmp, tmp / name)
+    shutil.rmtree(final, ignore_errors=True)
+    os.replace(tmp, final)
     return blob_ref(note_id, version)
 
 
