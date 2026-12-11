@@ -1,3 +1,5 @@
+import hashlib
+import sqlite3
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -49,8 +51,28 @@ def get_row(conn, team_id: str, note_id: str):
     ).fetchone()
 
 
+def idem_key(*parts) -> str:
+    # Deterministic idempotency key: same inputs -> same key, so a retried
+    # request (manual retry or queue replay) maps to the same note instead
+    # of double-storing. Callers may override with an Idempotency-Key header.
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(p if isinstance(p, bytes) else str(p).encode("utf-8"))
+        h.update(b"\x00")
+    return h.hexdigest()
+
+
 def create_note(conn, team_id: str, author_id: str, title: str,
-                data: bytes) -> dict:
+                data: bytes, key: str) -> tuple[dict, bool]:
+    # Returns (note_dict, created). A replayed create with the same
+    # idempotency key returns the existing note instead of duplicating it.
+    existing = conn.execute(
+        "SELECT * FROM notes WHERE team_id = ? AND idempotency_key = ?",
+        (team_id, key),
+    ).fetchone()
+    if existing is not None:
+        return row_to_dict(existing), False
+
     note_id = uuid.uuid4().hex
     # Write the v1 blob before inserting the row so the row never points at
     # a blob that doesn't exist. write_blob chunks large content internally.
@@ -59,8 +81,8 @@ def create_note(conn, team_id: str, author_id: str, title: str,
     conn.execute(
         """INSERT INTO notes
            (id, team_id, author_id, title, blob_ref, version, size_bytes,
-            created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)""",
+            idempotency_key, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
         (
             note_id,
             team_id,
@@ -68,12 +90,25 @@ def create_note(conn, team_id: str, author_id: str, title: str,
             title,
             ref,
             len(data),
+            key,
             now,
             now,
         ),
     )
-    conn.commit()
-    return row_to_dict(get_row(conn, team_id, note_id))
+    try:
+        conn.commit()
+    except sqlite3.IntegrityError:
+        # Lost a same-key create race: the unique index rejected our INSERT.
+        # Roll back and return the winner's row. Our blob write is orphaned
+        # (unique note_id, no row points at it) — clean it up.
+        conn.rollback()
+        store.delete_blobs(note_id)
+        existing = conn.execute(
+            "SELECT * FROM notes WHERE team_id = ? AND idempotency_key = ?",
+            (team_id, key),
+        ).fetchone()
+        return row_to_dict(existing), False
+    return row_to_dict(get_row(conn, team_id, note_id)), True
 
 
 def get_note(conn, team_id: str, note_id: str):

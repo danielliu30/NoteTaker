@@ -14,9 +14,12 @@ CREATE TABLE IF NOT EXISTS notes (
     blob_ref TEXT NOT NULL,
     version INTEGER NOT NULL,
     size_bytes INTEGER NOT NULL,
+    idempotency_key TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_idem
+    ON notes(team_id, idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_notes_team ON notes(team_id);
 CREATE INDEX IF NOT EXISTS idx_notes_team_author ON notes(team_id, author_id);
 CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at DESC);

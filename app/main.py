@@ -120,29 +120,36 @@ def health():
     return {"status": "ok"}
 
 
-@app.post(
-    "/teams/{team_id}/notes",
-    status_code=201,
-    response_model=NoteResponse,
-)
+def _idem_key(request: Request, *payload_parts) -> str:
+    # Explicit Idempotency-Key header wins; otherwise a deterministic hash
+    # of the operation + payload, so retries/replays dedupe automatically.
+    return request.headers.get("idempotency-key") or notes.idem_key(
+        *payload_parts
+    )
+
+
+@app.post("/teams/{team_id}/notes")
 def create_note(
     team_id: str,
+    request: Request,
     body: NoteCreate,
     conn: sqlite3.Connection = Depends(get_db),
     author_id: str = Depends(auth.get_author_id),
 ):
-    return notes.create_note(
-        conn, team_id, author_id, body.title, body.content.encode("utf-8")
+    data = body.content.encode("utf-8")
+    key = _idem_key(request, "create", team_id, body.title, data)
+    row, created = notes.create_note(
+        conn, team_id, author_id, body.title, data, key
     )
+    # 201 for a fresh note, 200 when the idempotency key matched an
+    # existing one (replay/dedupe).
+    return JSONResponse(status_code=201 if created else 200, content=row)
 
 
-@app.post(
-    "/teams/{team_id}/notes/upload",
-    status_code=201,
-    response_model=NoteResponse,
-)
+@app.post("/teams/{team_id}/notes/upload")
 def upload_note(
     team_id: str,
+    request: Request,
     title: str = Form(...),
     file: UploadFile = File(...),
     conn: sqlite3.Connection = Depends(get_db),
@@ -151,9 +158,12 @@ def upload_note(
     # File-format capture: the uploaded bytes become the note body verbatim
     # (any format — text, markdown, images, audio for later transcription).
     # Content is chunked internally by the blob store.
-    return notes.create_note(
-        conn, team_id, author, title, file.file.read()
+    data = file.file.read()
+    key = _idem_key(request, "upload", team_id, title, data)
+    row, created = notes.create_note(
+        conn, team_id, author, title, data, key
     )
+    return JSONResponse(status_code=201 if created else 200, content=row)
 
 
 @app.get("/teams/{team_id}/notes", response_model=list[NoteResponse])
