@@ -13,6 +13,57 @@ BLOB_DIR = Path(os.environ.get("BLUESATAQ_DATA_DIR", "data")) / "blobs"
 # read_blob_ref reassembles transparently.
 CHUNK_SIZE = 64 * 1024
 
+def _total_memory_bytes() -> int | None:
+    # Best-effort physical RAM detection, stdlib only.
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MemStatus(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _MemStatus()
+            status.dwLength = ctypes.sizeof(_MemStatus)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return status.ullTotalPhys
+        except Exception:
+            pass
+    return None
+
+
+def _default_max_note_bytes() -> int:
+    # Every read/write path reassembles the whole blob in memory (often
+    # 2-3x: read + concatenation + staged chunks), so the ceiling is a
+    # fraction of RAM — 1/8 leaves headroom for concurrent notes and the
+    # rest of the process. Clamped so tiny machines still get a usable
+    # bound and huge machines don't allow absurd single notes. Env var
+    # BLUESATAQ_MAX_NOTE_BYTES overrides entirely.
+    ram = _total_memory_bytes()
+    if ram is None:
+        return 64 * 1024 * 1024
+    return max(16 * 1024 * 1024, min(ram // 8, 1024 * 1024 * 1024))
+
+
+# Hard ceiling on note size — this bound IS the memory bound. Sized
+# dynamically from machine RAM (see above); override with env.
+MAX_NOTE_BYTES = int(
+    os.environ.get("BLUESATAQ_MAX_NOTE_BYTES", _default_max_note_bytes())
+)
+
 _VERSION_RE = re.compile(r"v(\d+)")
 _CHUNK_RE = re.compile(r"c(\d+)\.bin")
 

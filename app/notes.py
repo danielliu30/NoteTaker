@@ -22,6 +22,10 @@ class BadOffset(Exception):
     pass
 
 
+class PayloadTooLarge(Exception):
+    pass
+
+
 class VersionNotFound(Exception):
     pass
 
@@ -66,10 +70,19 @@ def idem_key(*parts) -> str:
     return h.hexdigest()
 
 
+def _check_size(data: bytes) -> None:
+    # Read at call time so tests/config can adjust the bound.
+    if len(data) > store.MAX_NOTE_BYTES:
+        raise PayloadTooLarge(
+            f"note exceeds maximum size of {store.MAX_NOTE_BYTES} bytes"
+        )
+
+
 def create_note(conn, team_id: str, author_id: str, title: str,
                 data: bytes, key: str) -> tuple[dict, bool]:
     # Returns (note_dict, created). A replayed create with the same
     # idempotency key returns the existing note instead of duplicating it.
+    _check_size(data)
     existing = conn.execute(
         "SELECT * FROM notes WHERE team_id = ? AND idempotency_key = ?",
         (team_id, key),
@@ -208,6 +221,7 @@ def update_content(conn, team_id: str, note_id: str, expected_version: int,
                     f"offset {offset} beyond end of note ({len(current)} bytes)"
                 )
             new_data = current[:offset] + data + current[offset + len(data):]
+        _check_size(new_data)
         n = row["version"] + 1
         # Stage -> CAS (uncommitted) -> publish -> commit. Only the CAS
         # winner renames into v{n}, so a racing writer in ANOTHER process
@@ -266,6 +280,7 @@ def revert_note(conn, team_id: str, note_id: str, target_version: int,
             raise BadOffset("target_version must be older than current version")
         src_version = _resolve_content_version(note_id, target_version)
         data = store.read_blob_ref(store.blob_ref(note_id, src_version))
+        _check_size(data)
         n = row["version"] + 1
         tmp = store.stage_blob(note_id, n, data)
         try:

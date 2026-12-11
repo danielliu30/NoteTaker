@@ -16,7 +16,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from app import auth, db, notes, queue
+from app import auth, db, notes, queue, store
 from app.models import (
     ChunkWrite,
     MemberResponse,
@@ -87,6 +87,11 @@ def bad_offset_handler(request: Request, exc: notes.BadOffset):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
+@app.exception_handler(notes.PayloadTooLarge)
+def too_large_handler(request: Request, exc: notes.PayloadTooLarge):
+    return JSONResponse(status_code=413, content={"detail": str(exc)})
+
+
 @app.exception_handler(notes.VersionNotFound)
 def version_not_found_handler(request: Request, exc: notes.VersionNotFound):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
@@ -123,6 +128,19 @@ async def db_error_handler(request: Request, exc: sqlite3.OperationalError):
 @app.exception_handler(OSError)
 async def os_error_handler(request: Request, exc: OSError):
     return await _handle_infra_error(request)
+
+
+def _reject_oversized_body(request: Request) -> None:
+    # Early bound: reject before the body is buffered into memory. JSON
+    # encoding can inflate the payload vs raw bytes, so allow 2x headroom;
+    # the precise per-note check still happens in the service layer.
+    cl = request.headers.get("content-length")
+    if cl and cl.isdigit():
+        limit = store.MAX_NOTE_BYTES * 2 + 1024 * 1024
+        if int(cl) > limit:
+            raise notes.PayloadTooLarge(
+                f"request body exceeds limit of {limit} bytes"
+            )
 
 
 def get_db():
@@ -195,6 +213,7 @@ def create_note(
     conn: sqlite3.Connection = Depends(get_db),
     author_id: str = Depends(require_perm("write")),
 ):
+    _reject_oversized_body(request)
     data = body.content.encode("utf-8")
     key = _idem_key(request, "create", team_id, body.title, data)
     row, created = notes.create_note(
@@ -217,6 +236,7 @@ def upload_note(
     # File-format capture: the uploaded bytes become the note body verbatim
     # (any format — text, markdown, images, audio for later transcription).
     # Content is chunked internally by the blob store.
+    _reject_oversized_body(request)
     data = file.file.read()
     key = _idem_key(request, "upload", team_id, title, data)
     row, created = notes.create_note(
@@ -317,6 +337,7 @@ async def update_content(
     #  - application/octet-stream: raw bytes body + ?offset=&expected_version=
     # Anything else -> 415. (Body is parsed manually because FastAPI can't
     # accept both a JSON model and a raw octet-stream body on one endpoint.)
+    _reject_oversized_body(request)
     content_type = request.headers.get("content-type", "")
     if "application/octet-stream" in content_type:
         if expected_version is None or (offset is None and not truncate):

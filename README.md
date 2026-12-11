@@ -134,8 +134,9 @@ read for UTF-8 text.
 ### Errors
 
 `404` not found / wrong team · `409` version conflict (`current_version` in
-body) · `400` bad offset / missing delete version · `422` validation ·
-`401` missing `X-Author-Id`.
+body) · `400` bad offset / missing delete version · `413` note exceeds the
+size limit · `422` validation · `401` missing `X-Author-Id` · `415`
+unsupported content type.
 
 ## Run
 
@@ -220,6 +221,9 @@ Env vars (all optional):
 - `BLUESATAQ_ADMINS` — comma-separated `team:member` pairs seeded as
   admins at startup (e.g. `eng:alice,design:bob`)
 - `BLUESATAQ_WORKER_INTERVAL` — retry-queue poll seconds (default `0.5`)
+- `BLUESATAQ_MAX_NOTE_BYTES` — max note size in bytes. Default is dynamic:
+  `RAM / 8` clamped to 16 MiB–1 GiB (every read/write reassembles the
+  whole blob in memory, so this bound IS the OOM guard).
 
 - **zstd compression** — each 64 KiB chunk is zstd-compressed; chunks that
   don't shrink (already-compressed uploads) are stored raw via a 1-byte
