@@ -1,8 +1,9 @@
 import os
 import re
 import shutil
-import zlib
 from pathlib import Path
+
+import zstandard
 
 BLOB_DIR = Path(os.environ.get("BLUESATAQ_DATA_DIR", "data")) / "blobs"
 
@@ -30,11 +31,17 @@ def _chunk_name(index: int) -> str:
     return f"c{index:06d}.bin"
 
 
+# zstd chosen over zlib: better ratio AND faster on both axes. One-shot
+# compress() embeds the content size, so decompress() needs no parameters.
+_COMPRESSOR = zstandard.ZstdCompressor()
+_DECOMPRESSOR = zstandard.ZstdDecompressor()
+
+
 def _encode_chunk(chunk: bytes) -> bytes:
-    # First byte is a codec flag: 0x01 = zlib, 0x00 = stored raw. Raw is
+    # First byte is a codec flag: 0x01 = zstd, 0x00 = stored raw. Raw is
     # chosen when compression doesn't shrink the chunk (e.g. already-
     # compressed uploads like jpg/mp4/zip), so we never pay expansion.
-    comp = zlib.compress(chunk)
+    comp = _COMPRESSOR.compress(chunk)
     if len(comp) < len(chunk):
         return b"\x01" + comp
     return b"\x00" + chunk
@@ -43,7 +50,7 @@ def _encode_chunk(chunk: bytes) -> bytes:
 def _decode_chunk(buf: bytes) -> bytes:
     if not buf:
         return b""
-    return zlib.decompress(buf[1:]) if buf[0] == 1 else buf[1:]
+    return _DECOMPRESSOR.decompress(buf[1:]) if buf[0] == 1 else buf[1:]
 
 
 def write_blob(note_id: str, version: int, data: bytes) -> str:
