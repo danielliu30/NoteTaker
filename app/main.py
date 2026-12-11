@@ -145,6 +145,19 @@ def require_admin(
     return author
 
 
+def require_member(
+    team_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(auth.get_author_id),
+) -> tuple[str, str]:
+    # Returns (author_id, role); 403 for non-members. Used where the check
+    # depends on note ownership, not just the caller's role.
+    role = auth.member_role(conn, team_id, author)
+    if role is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    return author, role
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -332,8 +345,16 @@ def delete_note(
     request: Request,
     version: int | None = Query(default=None),
     conn: sqlite3.Connection = Depends(get_db),
-    author: str = Depends(require_perm("delete")),
+    member: tuple[str, str] = Depends(require_member),
 ):
+    # Only the note's author or a team admin may delete. Role "delete" is
+    # not a separate permission — ownership decides for non-admins.
+    author, role = member
+    row = notes.get_row(conn, team_id, note_id)
+    if row is None:
+        raise notes.NoteNotFound()
+    if row["author_id"] != author and role != "admin":
+        raise HTTPException(status_code=403, detail="only author or admin may delete")
     # Version may come via If-Match header (preferred, REST-idiomatic) or
     # ?version= query param. One of them is required.
     expected = notes.parse_if_match(request.headers.get("if-match"))

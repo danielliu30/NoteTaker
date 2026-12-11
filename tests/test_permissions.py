@@ -70,3 +70,42 @@ def test_admin_can_delete(client):
         f"/teams/eng/notes/{n['id']}?version=1", headers=AUTHOR
     )
     assert resp.status_code == 204
+
+
+def _make_editor(client, member="carol"):
+    client.put(
+        f"/teams/eng/members/{member}",
+        json={"role": "editor"},
+        headers=AUTHOR,
+    )
+    return {"X-Author-Id": member}
+
+
+def test_author_can_delete_own_note(client):
+    carol = _make_editor(client)
+    resp = client.post(
+        "/teams/eng/notes", json={"title": "mine"}, headers=carol
+    )
+    n = resp.json()
+    resp = client.delete(f"/teams/eng/notes/{n['id']}?version=1", headers=carol)
+    assert resp.status_code == 204
+
+
+def test_editor_cannot_delete_others_note(client):
+    carol = _make_editor(client)
+    n = _create(client)  # alice's note
+    resp = client.delete(f"/teams/eng/notes/{n['id']}?version=1", headers=carol)
+    assert resp.status_code == 403
+
+
+def test_admin_can_delete_any_note(client):
+    carol = _make_editor(client)
+    n = _create(client, title="alice note")
+    resp = client.delete(f"/teams/eng/notes/{n['id']}?version=1", headers=carol)
+    assert resp.status_code == 403
+    # promote carol to admin -> can delete
+    client.put(
+        "/teams/eng/members/carol", json={"role": "admin"}, headers=AUTHOR
+    )
+    resp = client.delete(f"/teams/eng/notes/{n['id']}?version=1", headers=carol)
+    assert resp.status_code == 204
