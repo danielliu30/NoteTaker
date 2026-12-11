@@ -82,35 +82,37 @@ def create_note(conn, team_id: str, author_id: str, title: str,
     # a blob that doesn't exist. write_blob chunks large content internally.
     ref = store.write_blob(note_id, 1, data)
     now = _now()
-    conn.execute(
-        """INSERT INTO notes
-           (id, team_id, author_id, title, blob_ref, version, size_bytes,
-            idempotency_key, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
-        (
-            note_id,
-            team_id,
-            author_id,
-            title,
-            ref,
-            len(data),
-            key,
-            now,
-            now,
-        ),
-    )
     try:
+        # IntegrityError can raise at execute() (immediate unique check) or
+        # commit() — cover both. Loser of a same-key race returns the
+        # winner's row; our blob write is orphaned, so clean it up.
+        conn.execute(
+            """INSERT INTO notes
+               (id, team_id, author_id, title, blob_ref, version, size_bytes,
+                idempotency_key, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
+            (
+                note_id,
+                team_id,
+                author_id,
+                title,
+                ref,
+                len(data),
+                key,
+                now,
+                now,
+            ),
+        )
         conn.commit()
     except sqlite3.IntegrityError:
-        # Lost a same-key create race: the unique index rejected our INSERT.
-        # Roll back and return the winner's row. Our blob write is orphaned
-        # (unique note_id, no row points at it) — clean it up.
         conn.rollback()
         store.delete_blobs(note_id)
         existing = conn.execute(
             "SELECT * FROM notes WHERE team_id = ? AND idempotency_key = ?",
             (team_id, key),
         ).fetchone()
+        if existing is None:
+            raise  # unexpected constraint violation — don't mask it
         return row_to_dict(existing), False
     return row_to_dict(get_row(conn, team_id, note_id)), True
 
