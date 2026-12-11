@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import zlib
 from pathlib import Path
 
 BLOB_DIR = Path(os.environ.get("BLUESATAQ_DATA_DIR", "data")) / "blobs"
@@ -29,24 +30,40 @@ def _chunk_name(index: int) -> str:
     return f"c{index:06d}.bin"
 
 
+def _encode_chunk(chunk: bytes) -> bytes:
+    # First byte is a codec flag: 0x01 = zlib, 0x00 = stored raw. Raw is
+    # chosen when compression doesn't shrink the chunk (e.g. already-
+    # compressed uploads like jpg/mp4/zip), so we never pay expansion.
+    comp = zlib.compress(chunk)
+    if len(comp) < len(chunk):
+        return b"\x01" + comp
+    return b"\x00" + chunk
+
+
+def _decode_chunk(buf: bytes) -> bytes:
+    if not buf:
+        return b""
+    return zlib.decompress(buf[1:]) if buf[0] == 1 else buf[1:]
+
+
 def write_blob(note_id: str, version: int, data: bytes) -> str:
-    # Split into CHUNK_SIZE files, each written via tmp+rename so a reader
-    # never sees a partial chunk. Empty content produces an empty dir,
-    # which reads back as b"".
+    # Split into CHUNK_SIZE files, compress each, write via tmp+rename so a
+    # reader never sees a partial chunk. Empty content produces an empty
+    # dir, which reads back as b"".
     d = version_dir(note_id, version)
     d.mkdir(parents=True, exist_ok=True)
     for i in range(0, len(data), CHUNK_SIZE):
-        chunk = data[i : i + CHUNK_SIZE]
-        tmp = d / (_chunk_name(i // CHUNK_SIZE) + ".tmp")
-        tmp.write_bytes(chunk)
-        os.replace(tmp, d / _chunk_name(i // CHUNK_SIZE))
+        name = _chunk_name(i // CHUNK_SIZE)
+        tmp = d / (name + ".tmp")
+        tmp.write_bytes(_encode_chunk(data[i : i + CHUNK_SIZE]))
+        os.replace(tmp, d / name)
     return blob_ref(note_id, version)
 
 
 def read_blob_ref(ref: str) -> bytes:
     d = BLOB_DIR / ref
     parts = [
-        p.read_bytes()
+        _decode_chunk(p.read_bytes())
         for p in sorted(d.iterdir(), key=lambda p: p.name)
         if _CHUNK_RE.fullmatch(p.name)
     ]
