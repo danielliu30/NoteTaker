@@ -175,6 +175,7 @@ def require_perm(perm: str):
         conn: sqlite3.Connection = Depends(get_db),
         author: str = Depends(auth.get_author_id),
     ) -> str:
+        auth.validate_id(team_id, "team_id")
         role = auth.member_role(conn, team_id, author)
         if role is None or perm not in auth.ROLE_PERMS[role]:
             raise HTTPException(status_code=403, detail="forbidden")
@@ -188,6 +189,7 @@ def require_admin(
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(auth.get_author_id),
 ) -> str:
+    auth.validate_id(team_id, "team_id")
     if auth.member_role(conn, team_id, author) != "admin":
         raise HTTPException(status_code=403, detail="admin required")
     return author
@@ -200,6 +202,7 @@ def require_member(
 ) -> tuple[str, str]:
     # Returns (author_id, role); 403 for non-members. Used where the check
     # depends on note ownership, not just the caller's role.
+    auth.validate_id(team_id, "team_id")
     role = auth.member_role(conn, team_id, author)
     if role is None:
         raise HTTPException(status_code=403, detail="forbidden")
@@ -493,6 +496,7 @@ def upsert_member(
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(require_admin),
 ):
+    auth.validate_id(member_id, "member_id")
     # Add or change a member's role. Last-admin protection: an admin can't
     # demote/remove themselves if they're the only admin. BEGIN IMMEDIATE
     # takes the write lock up front so the admin-count check and the write
@@ -545,6 +549,7 @@ def remove_member(
     conn: sqlite3.Connection = Depends(get_db),
     author: str = Depends(require_admin),
 ):
+    auth.validate_id(member_id, "member_id")
     # Same serialized transaction as upsert: check + delete must be atomic
     # or concurrent removals could strand the team with no admin.
     conn.execute("BEGIN IMMEDIATE")

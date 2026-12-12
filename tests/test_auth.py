@@ -34,3 +34,18 @@ def test_different_author_can_write(client):
 
 def test_health_needs_no_auth(client):
     assert client.get("/health").status_code == 200
+
+
+def test_invalid_author_id_rejected(client):
+    r = client.get("/teams/eng/notes", headers={"X-Author-Id": "bad id!"})
+    assert r.status_code == 400
+
+
+def test_oversized_author_id_rejected(client):
+    r = client.get("/teams/eng/notes", headers={"X-Author-Id": "a" * 100})
+    assert r.status_code == 400
+
+
+def test_invalid_team_id_rejected(client):
+    r = client.get("/teams/bad%20team/notes", headers=AUTHOR)
+    assert r.status_code == 400
