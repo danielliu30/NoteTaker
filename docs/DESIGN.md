@@ -19,7 +19,7 @@ the README has the 30-second version.
 | Retry queue | `app/queue.py` | saves failed writes to disk for later |
 | Queue worker | `app/worker.py` | replays queued writes in the background |
 | Rate limit | `app/ratelimit.py` | fixed-window per team+member (IP fallback); `429` + `Retry-After` |
-| Metrics | `app/metrics.py` | per-route request/failure/latency counters → `GET /metrics` |
+| Metrics | `app/metrics.py` + `metrics.html` | per-route ok/5xx/4xx/latency counters → `GET /metrics` (JSON) + `GET /metrics/ui` (dashboard) |
 | Transcription | `app/transcription.py` | interface for voice notes (stub for now) |
 | Web UI | `ui/` | optional React frontend |
 
@@ -146,6 +146,11 @@ Undo is append-only: nothing is destroyed, so you can revert away from a
 revert, and history is always intact. `target_version` must be older than
 current → else `400`; no content that old → `400`.
 
+To see what you're reverting *to* first, `GET /notes/{id}/versions/{v}/content`
+returns read-only content of any past version (same "state as of v"
+resolution as revert — a title-only bump serves the blob that holds the
+bytes). The UI's Preview button uses this.
+
 ## Flow: delete
 
 1. `DELETE /notes/{id}?version=N` (or `If-Match` header)
@@ -214,6 +219,7 @@ chunking, compression, and size limits as everything else. Read back with
 | `offset` | required unless `truncate: true` | `422` |
 | `Range` header | must be a valid bytes range | `416` |
 | `Idempotency-Key` | ≤ 200 chars (longer gets hashed) | — |
+| `GET /notes` paging | `limit` 1–1000 (default 200), `offset` ≥ 0; total in `X-Total-Count` | `422` |
 
 ## What's deliberately NOT handled (yet)
 
