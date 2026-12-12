@@ -221,6 +221,27 @@ chunking, compression, and size limits as everything else. Read back with
 | `Idempotency-Key` | ≤ 200 chars (longer gets hashed) | — |
 | `GET /notes` paging | `limit` 1–1000 (default 200), `offset` ≥ 0; total in `X-Total-Count` | `422` |
 
+## Cross-cutting: things that touch every request
+
+Three middlewares wrap all routes, outermost first:
+
+1. **Metrics** (`app/metrics.py`) — times each request, buckets it by
+   route *template* (not concrete ids, so cardinality stays flat), and
+   counts ok (<400) / 5xx / 4xx + latency. Snapshot at `GET /metrics`
+   (JSON), human view at `GET /metrics/ui`.
+2. **Rate limit** (`app/ratelimit.py`) — fixed 60s window per
+   `team:author` (IP fallback), `BLUESATAQ_RATE_LIMIT` req/min
+   (default 300, `0` = off). Over → `429` + `Retry-After`. `/health`
+   and preflights exempt.
+3. **CORS** — wide open for the demo UI; also exposes the custom
+   response headers (`X-Total-Count`, `X-Note-*`, `ETag`,
+   `Retry-After`) browsers would otherwise hide from `fetch()`.
+
+`GET /health` is a real check (DB `SELECT 1` + blob/queue dirs
+writable) → `200` or `503`, which is what Docker's healthcheck uses.
+`/favicon.ico` returns `204` so browser auto-requests don't pollute
+the 4xx metrics.
+
 ## What's deliberately NOT handled (yet)
 
 - Real login — `X-Author-Id` is self-declared

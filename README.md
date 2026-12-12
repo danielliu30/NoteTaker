@@ -182,8 +182,9 @@ over convenience.
 SQLite only stores the metadata row (title, author, version, pointer to
 the content). The content itself is stored as chunks — files on disk by
 default, or S3 objects with the experimental backend — grouped one
-"folder"/prefix per version, zstd-compressed. *Why:* it matches how the problem was
-described ("a row can't hold the blob"), keeps the DB tiny and fast, and
+"folder"/prefix per version, zstd-compressed. *Why:* it matches how the
+problem was described ("a row can't hold the blob"), keeps the DB tiny
+and fast, and
 immutable version folders make undo and safe reads nearly free. *Trade-off:*
 two storage systems to keep consistent, and everything is node-local — no
 horizontal scaling.
@@ -223,13 +224,11 @@ The MVP proves the correctness model. Productionizing it would add:
 
 ## If the database hiccups
 
-If a write hits an infrastructure failure (database locked, disk error),
-the API doesn't just fail — it saves the request to `data/queue/` and
-answers `202 {"status":"queued"}`. A background worker retries it with
-backoff (up to 5 attempts) and dead-letters whatever still fails to
-`data/queue/dead/`. Retried creates can't duplicate (idempotency keys);
-retried edits can't double-apply (the version check rejects the stale
-retry). The queue survives restarts because it's just files.
+Covered above (design choice #3): failed writes land in `data/queue/`,
+get retried with backoff, and dead-letter to `data/queue/dead/` after 5
+tries. Creates can't duplicate on replay (idempotency keys); stale edits
+just fail the version check. The queue is plain files, so it survives
+restarts. `docs/DESIGN.md` has the full replay flow.
 
 ## Size limits
 
