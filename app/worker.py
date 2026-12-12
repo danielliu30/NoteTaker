@@ -24,6 +24,8 @@ async def process_pending() -> int:
     count = 0
     for item in queue.pending():
         count += 1
+        if not queue.claim(item):
+            continue  # another worker process took it
         headers = {
             k: v
             for k, v in item["headers"].items()

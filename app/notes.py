@@ -137,12 +137,20 @@ def get_note(conn, team_id: str, note_id: str):
         return None
     ref = row["blob_ref"]
     data = blob_cache.get(ref)
-    if data is None:
+    fresh = data is None
+    if fresh:
         try:
             data = store.read_blob_ref(ref)
         except FileNotFoundError:
             # Row committed but blob deleted by a racing delete — treat as gone.
             return None
+    # A blob being deleted mid-read can reassemble a TRUNCATED chunk set
+    # (rmtree removes files while iterdir is listing) — no exception, just
+    # missing chunks. size_bytes on the row is the integrity check: verify
+    # BEFORE caching so a torn read is never stored or served.
+    if len(data) != row["size_bytes"]:
+        return None
+    if fresh:
         blob_cache.put(ref, data)
     return row_to_dict(row), data
 

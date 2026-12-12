@@ -1,4 +1,5 @@
 import json
+import os
 
 from app import queue
 
@@ -44,3 +45,28 @@ def test_ack_removes_files(tmp_path, monkeypatch):
     queue.ack(qid)
     assert not (tmp_path / "q" / f"{qid}.json").exists()
     assert not (tmp_path / "q" / f"{qid}.bin").exists()
+
+
+def test_claim_is_exclusive(tmp_path, monkeypatch):
+    # Two workers racing the same item: only one claim() wins — this is
+    # what makes the queue safe with multiple app processes.
+    monkeypatch.setattr(queue, "QUEUE_DIR", tmp_path / "q")
+    monkeypatch.setattr(queue, "DEAD_DIR", tmp_path / "q" / "dead")
+    queue.enqueue("POST", "/x", {}, b"")
+    item = queue.pending()[0]
+    assert queue.claim(item) is True
+    assert queue.claim(item) is False  # .json already moved to .claim
+
+
+def test_stale_claim_is_recovered(tmp_path, monkeypatch):
+    monkeypatch.setattr(queue, "QUEUE_DIR", tmp_path / "q")
+    monkeypatch.setattr(queue, "DEAD_DIR", tmp_path / "q" / "dead")
+    queue.enqueue("POST", "/x", {}, b"")
+    item = queue.pending()[0]
+    queue.claim(item)  # simulate worker dying mid-replay
+    assert queue.pending() == []  # fresh claim is not stale
+    # age the claim file past the stale threshold -> recovered next pass
+    claim_path = tmp_path / "q" / f"{item['id']}.claim"
+    old = claim_path.stat().st_mtime - queue.CLAIM_STALE_SECONDS - 1
+    os.utime(claim_path, (old, old))
+    assert len(queue.pending()) == 1

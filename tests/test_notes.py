@@ -124,3 +124,18 @@ def test_versions_excludes_uncommitted_orphan_blobs(client):
     body = r.json()
     assert 99 not in body["versions"]
     assert body["versions"] == [1]
+
+
+def test_torn_blob_read_returns_404_not_corrupt_data(client, monkeypatch):
+    # If delete_blobs' rmtree lands mid-read, read_blob_ref can return a
+    # truncated chunk set with no error. size_bytes must catch it — a torn
+    # read is reported as gone, never served as valid content.
+    from app import store
+
+    n = client.post(
+        "/teams/eng/notes", json={"title": "n", "content": "hello world"},
+        headers=AUTHOR,
+    ).json()
+    monkeypatch.setattr(store, "read_blob_ref", lambda ref: b"hello")
+    r = client.get(f"/teams/eng/notes/{n['id']}", headers=AUTHOR)
+    assert r.status_code == 404

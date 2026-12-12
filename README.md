@@ -279,8 +279,10 @@ Env vars (all optional):
   double-apply in theory; CAS versioning bounds this for updates/deletes.
 - **Worker is in-process.** The queue is durable, but replay only runs
   while the app runs — items persist across crashes and drain on restart.
-- **Queue is single-consumer.** One worker loop per process; multi-instance
-  deployments would need queue claiming (e.g. atomic rename).
+- **Queue claims are atomic.** Each item is claimed by renaming its meta
+  file (`.json` → `.claim`) before replay, so multiple app processes can
+  safely share one queue dir — only one worker replays each item. Claims
+  stale for >120s are recovered automatically (worker died mid-replay).
 - **Search is `instr()` substring matching** on title — fine at MVP scale.
   Upgrade path: SQLite FTS5 virtual table.
 - **Caching** is a small in-process LRU keyed by immutable `blob_ref`.
