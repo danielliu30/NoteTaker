@@ -1,17 +1,32 @@
+"""Blob storage interface — dispatches to a backend module.
+
+BLUESATAQ_BLOB_BACKEND selects the implementation:
+  fs  (default) — chunked files under data/blobs/  -> app/store_fs.py
+  s3            — object storage (MinIO/S3)        -> app/store_s3.py
+
+Both backends expose the same functions: stage_blob, publish_blob,
+discard_blob, write_blob, read_blob_ref, read_blob_range, delete_blobs,
+list_versions. Callers only see blob_ref strings ("{note_id}/v{n}"),
+which are opaque — fs treats them as paths, s3 as key prefixes.
+"""
+
+import importlib
 import os
 import re
-import shutil
-import uuid
 from pathlib import Path
 
 import zstandard
 
 BLOB_DIR = Path(os.environ.get("BLUESATAQ_DATA_DIR", "data")) / "blobs"
 
-# Content is stored as fixed-size chunk files so large notes never require
-# loading/splitting logic in callers — write_blob chunks automatically and
-# read_blob_ref reassembles transparently.
+# Content is stored as fixed-size chunk files/objects so large notes never
+# require loading/splitting logic in callers — write_blob chunks
+# automatically and read_blob_ref reassembles transparently.
 CHUNK_SIZE = 64 * 1024
+
+_VERSION_RE = re.compile(r"v(\d+)")
+_CHUNK_RE = re.compile(r"c(\d+)\.bin")
+
 
 def _total_memory_bytes() -> int | None:
     # Best-effort physical RAM detection, stdlib only.
@@ -64,23 +79,18 @@ MAX_NOTE_BYTES = int(
     os.environ.get("BLUESATAQ_MAX_NOTE_BYTES", _default_max_note_bytes())
 )
 
-_VERSION_RE = re.compile(r"v(\d+)")
-_CHUNK_RE = re.compile(r"c(\d+)\.bin")
-
 
 def version_dir(note_id: str, version: int) -> Path:
     return BLOB_DIR / note_id / f"v{version}"
 
 
 def blob_ref(note_id: str, version: int) -> str:
-    # Path relative to BLOB_DIR, stored on the note row. The row's blob_ref —
-    # not the version number — is the source of truth for where content lives,
-    # because metadata-only updates (e.g. title) bump version without a new blob.
+    # Opaque content locator stored on the note row. The row's blob_ref —
+    # not the version number — is the source of truth for where content
+    # lives, because metadata-only updates (e.g. title) bump version
+    # without a new blob. fs backend treats it as a path under BLOB_DIR;
+    # s3 backend treats it as an object-key prefix.
     return f"{note_id}/v{version}"
-
-
-def _chunk_name(index: int) -> str:
-    return f"c{index:06d}.bin"
 
 
 # zstd chosen over zlib: better ratio AND faster on both axes. One-shot
@@ -105,73 +115,50 @@ def _decode_chunk(buf: bytes) -> bytes:
     return _DECOMPRESSOR.decompress(buf[1:]) if buf[0] == 1 else buf[1:]
 
 
-def stage_blob(note_id: str, version: int, data: bytes) -> Path:
-    # Write chunks into a UNIQUE temp dir. The caller publishes via
-    # publish_blob only after winning the version CAS — this is what makes
-    # writes safe across processes: _WRITE_LOCK only serializes threads in
-    # one process, but two workers can race the same v{n}. With unique
-    # staging dirs, a CAS loser simply discards its tmp and can never
-    # clobber the winner's published v{n}.
-    final = version_dir(note_id, version)
-    tmp = final.parent / f".{final.name}.tmp-{uuid.uuid4().hex}"
-    tmp.mkdir(parents=True, exist_ok=True)
-    for i in range(0, len(data), CHUNK_SIZE):
-        name = _chunk_name(i // CHUNK_SIZE)
-        chunk_tmp = tmp / (name + ".tmp")
-        chunk_tmp.write_bytes(_encode_chunk(data[i : i + CHUNK_SIZE]))
-        os.replace(chunk_tmp, tmp / name)
-    return tmp
+def _chunk_name(index: int) -> str:
+    return f"c{index:06d}.bin"
 
 
-def publish_blob(tmp: Path, note_id: str, version: int) -> str:
-    # Swap the staged dir into v{n}. Only ever called by the process that
-    # won the CAS, so no two writers race this rename. rmtree first keeps
-    # rewritten versions free of stale chunk files (reassembly reads every
-    # c*.bin). The row references v{n} only after the subsequent commit,
-    # and the dir already exists by then — readers never see a gap.
-    final = version_dir(note_id, version)
-    shutil.rmtree(final, ignore_errors=True)
-    os.replace(tmp, final)
-    return blob_ref(note_id, version)
+_IMPL = None
 
 
-def discard_blob(tmp: Path) -> None:
-    shutil.rmtree(tmp, ignore_errors=True)
+def _backend():
+    # Lazy so the s3 backend (and its `minio` dependency) is only imported
+    # when actually selected.
+    global _IMPL
+    if _IMPL is None:
+        name = os.environ.get("BLUESATAQ_BLOB_BACKEND", "fs")
+        _IMPL = importlib.import_module(f"app.store_{name}")
+    return _IMPL
+
+
+def stage_blob(note_id: str, version: int, data: bytes):
+    return _backend().stage_blob(note_id, version, data)
+
+
+def publish_blob(staged, note_id: str, version: int) -> str:
+    return _backend().publish_blob(staged, note_id, version)
+
+
+def discard_blob(staged) -> None:
+    _backend().discard_blob(staged)
 
 
 def write_blob(note_id: str, version: int, data: bytes) -> str:
-    # Convenience for callers with no CAS to lose (note creation — the
-    # note_id is a fresh uuid, so v1 can't collide).
-    return publish_blob(stage_blob(note_id, version, data), note_id, version)
+    return _backend().write_blob(note_id, version, data)
 
 
 def read_blob_ref(ref: str) -> bytes:
-    d = BLOB_DIR / ref
-    parts = [
-        _decode_chunk(p.read_bytes())
-        for p in sorted(d.iterdir(), key=lambda p: p.name)
-        if _CHUNK_RE.fullmatch(p.name)
-    ]
-    return b"".join(parts)
+    return _backend().read_blob_ref(ref)
 
 
 def read_blob_range(ref: str, offset: int, length: int) -> bytes:
-    # MVP: reassemble then slice. Chunk-aware range reads (seek only the
-    # overlapping chunks) are a straightforward optimization if profiling
-    # ever demands it.
-    return read_blob_ref(ref)[offset : offset + length]
+    return _backend().read_blob_range(ref, offset, length)
 
 
 def delete_blobs(note_id: str) -> None:
-    shutil.rmtree(BLOB_DIR / note_id, ignore_errors=True)
+    _backend().delete_blobs(note_id)
 
 
 def list_versions(note_id: str) -> list[int]:
-    d = BLOB_DIR / note_id
-    if not d.is_dir():
-        return []
-    return sorted(
-        int(m.group(1))
-        for p in d.iterdir()
-        if p.is_dir() and (m := _VERSION_RE.fullmatch(p.name))
-    )
+    return _backend().list_versions(note_id)
