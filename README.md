@@ -137,6 +137,42 @@ bytes with `?raw=1`.
 conflict · `413` note too big · `415` wrong content type · `416` bad
 range · `422` body didn't match the schema.
 
+## The 3 design choices that mattered most
+
+**1. Every edit must say which version it saw.**
+Every note carries a version number; every change requires the caller to
+send the version they based their edit on. If the note moved on, they get
+a `409` with the fresh version and can retry. *Why:* it's the simplest
+way to guarantee two editors never silently overwrite each other — no
+locks to leak, no deadlocks, and it works across multiple server
+processes. *Trade-off:* clients have to handle conflicts (retry logic),
+and a "stale" edit is rejected rather than merged — we chose correctness
+over convenience. *With more time:* real merge/diff support, or
+operational transforms if notes became collaborative documents.
+
+**2. Note text lives in files, not the database.**
+SQLite only stores the metadata row (title, author, version, pointer to
+the content). The content itself is chunked files on disk, one folder
+per version, zstd-compressed. *Why:* it matches how the problem was
+described ("a row can't hold the blob"), keeps the DB tiny and fast, and
+immutable version folders make undo and safe reads nearly free. *Trade-off:*
+two storage systems to keep consistent, and everything is node-local — no
+horizontal scaling. *With more time:* real object storage (S3) behind the
+same `blob_ref` interface, or content-defined chunking to dedupe
+near-identical versions.
+
+**3. Failed writes go to a file-based retry queue, not just an error.**
+If the DB or disk hiccups during a write, the request is saved as files
+and a background worker replays it with backoff. The client gets `202`
+("accepted, will land soon") instead of a failure. *Why:* note capture
+should be reliable — a transient failure shouldn't lose what someone
+just typed. Files were chosen over a real queue (Redis etc.) so it works
+with zero extra infrastructure and survives crashes. *Trade-off:* replay
+is at-least-once and in-process — a permanently broken request eventually
+lands in `dead/` for a human to look at. *With more time:* a real queue
+(Redis/SQS) with consumer groups, dead-letter alerting, and exactly-once
+semantics via idempotency keys everywhere.
+
 ## If the database hiccups
 
 If a write hits an infrastructure failure (database locked, disk error),
