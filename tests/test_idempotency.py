@@ -63,3 +63,17 @@ def test_upload_dedupes_on_identical_file(client):
     )
     assert r2.status_code == 200
     assert r2.json()["id"] == r1.json()["id"]
+
+
+def test_overlong_idempotency_key_is_hashed(client):
+    # Client keys are stored verbatim — bound them. Overlong keys hash to
+    # a deterministic value, so dedupe still works.
+    key = "k" * 500
+    r1 = client.post("/teams/eng/notes", json={"title": "t1"},
+                     headers={**AUTHOR, "Idempotency-Key": key})
+    r2 = client.post("/teams/eng/notes", json={"title": "t1"},
+                     headers={**AUTHOR, "Idempotency-Key": key})
+    assert r1.status_code == 201 and r2.status_code == 200
+    assert r1.json()["id"] == r2.json()["id"]
+    # stored key must be bounded
+    assert len(r1.json()["idempotency_key"]) <= 100

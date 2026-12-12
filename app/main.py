@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import sqlite3
 from contextlib import asynccontextmanager
@@ -217,9 +218,13 @@ def health():
 def _idem_key(request: Request, *payload_parts) -> str:
     # Explicit Idempotency-Key header wins; otherwise a deterministic hash
     # of the operation + payload, so retries/replays dedupe automatically.
-    return request.headers.get("idempotency-key") or notes.idem_key(
-        *payload_parts
-    )
+    # Client-supplied keys are length-bounded — they're stored verbatim in
+    # the notes table, so an unbounded header is a storage-abuse vector.
+    # Overlong keys are hashed rather than rejected: still deterministic.
+    key = request.headers.get("idempotency-key")
+    if key:
+        return key if len(key) <= 200 else "h" + hashlib.sha256(key.encode()).hexdigest()
+    return notes.idem_key(*payload_parts)
 
 
 @app.post("/teams/{team_id}/notes")
