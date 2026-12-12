@@ -62,14 +62,15 @@ def test_version_content_errors(client):
     # v0 predates all content -> nothing to resolve -> 400.
     assert _version_content(client, n["id"], 0).status_code == 400
     assert _version_content(client, "nope", 1).status_code == 404
-    assert client.get(
-        "/teams/eng/notes/nope/versions/1/content"
-    ).status_code == 401
+    assert (
+        client.get("/teams/eng/notes/nope/versions/1/content").status_code
+        == 401
+    )
 
 
 def test_revert_restores_old_content_as_new_version(client):
     n = _create(client, content="version one")
-    _put(client, n["id"], 1, 11, " two")   # v2: "version one two"
+    _put(client, n["id"], 1, 11, " two")  # v2: "version one two"
     resp = _revert(client, n["id"], target=1, expected=2)
     assert resp.status_code == 200
     assert resp.json()["version"] == 3
@@ -78,8 +79,8 @@ def test_revert_restores_old_content_as_new_version(client):
 
 def test_revert_preserves_history(client):
     n = _create(client, content="aaa")
-    _put(client, n["id"], 1, 3, "bbb")    # v2
-    _revert(client, n["id"], 1, 2)        # v3 = "aaa"
+    _put(client, n["id"], 1, 3, "bbb")  # v2
+    _revert(client, n["id"], 1, 2)  # v3 = "aaa"
     # v2 content is still reachable by reverting forward to it? v2 blob
     # still exists; revert target resolves content versions <= target.
     versions = client.get(

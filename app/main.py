@@ -73,10 +73,12 @@ def _custom_openapi():
         return app.openapi_schema
     from fastapi.openapi.utils import get_openapi
 
-    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
-    schema.setdefault("components", {}).setdefault(
-        "securitySchemes", {}
-    )["AuthorId"] = {
+    schema = get_openapi(
+        title=app.title, version=app.version, routes=app.routes
+    )
+    schema.setdefault("components", {}).setdefault("securitySchemes", {})[
+        "AuthorId"
+    ] = {
         "type": "apiKey",
         "in": "header",
         "name": "X-Author-Id",
@@ -103,8 +105,12 @@ app.add_middleware(
     # metadata on byte responses). Without expose_headers the browser
     # hides them from fetch().
     expose_headers=[
-        "X-Total-Count", "X-Note-Version", "X-Note-Size",
-        "Content-Range", "ETag", "Retry-After",
+        "X-Total-Count",
+        "X-Note-Version",
+        "X-Note-Size",
+        "Content-Range",
+        "ETag",
+        "Retry-After",
     ],
 )
 
@@ -172,11 +178,12 @@ _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 async def _handle_infra_error(request: Request) -> JSONResponse:
-    if (
-        request.method not in _MUTATING_METHODS
-        or request.headers.get("x-internal-replay")
+    if request.method not in _MUTATING_METHODS or request.headers.get(
+        "x-internal-replay"
     ):
-        return JSONResponse(status_code=500, content={"detail": "internal error"})
+        return JSONResponse(
+            status_code=500, content={"detail": "internal error"}
+        )
     path = request.url.path
     if request.url.query:
         path += f"?{request.url.query}"
@@ -322,7 +329,11 @@ def _idem_key(request: Request, *payload_parts) -> str:
     # Overlong keys are hashed rather than rejected: still deterministic.
     key = request.headers.get("idempotency-key")
     if key:
-        return key if len(key) <= 200 else "h" + hashlib.sha256(key.encode()).hexdigest()
+        return (
+            key
+            if len(key) <= 200
+            else "h" + hashlib.sha256(key.encode()).hexdigest()
+        )
     return notes.idem_key(*payload_parts)
 
 
@@ -360,9 +371,7 @@ def upload_note(
     _reject_oversized_body(request)
     data = file.file.read()
     key = _idem_key(request, "upload", team_id, title, data)
-    row, created = notes.create_note(
-        conn, team_id, author, title, data, key
-    )
+    row, created = notes.create_note(conn, team_id, author, title, data, key)
     return JSONResponse(status_code=201 if created else 200, content=row)
 
 
@@ -381,9 +390,7 @@ def list_notes(
     )
     # Total lets clients paginate without a second request; the list
     # body stays a plain array for backward compatibility.
-    return JSONResponse(
-        content=rows, headers={"X-Total-Count": str(total)}
-    )
+    return JSONResponse(content=rows, headers={"X-Total-Count": str(total)})
 
 
 def _chunk_response(data: bytes, meta: dict, start: int, end: int) -> Response:
@@ -480,8 +487,13 @@ async def update_content(
                 "?offset= (unless ?truncate=true)",
             )
         return notes.update_content(
-            conn, team_id, note_id, expected_version, offset or 0,
-            await request.body(), truncate=truncate,
+            conn,
+            team_id,
+            note_id,
+            expected_version,
+            offset or 0,
+            await request.body(),
+            truncate=truncate,
         )
     if "application/json" not in content_type:
         raise HTTPException(
@@ -493,9 +505,13 @@ async def update_content(
     except Exception:
         raise HTTPException(status_code=422, detail="invalid chunk write body")
     return notes.update_content(
-        conn, team_id, note_id, body.expected_version,
+        conn,
+        team_id,
+        note_id,
+        body.expected_version,
         body.offset if body.offset is not None else 0,
-        body.data.encode("utf-8"), truncate=body.truncate or truncate,
+        body.data.encode("utf-8"),
+        truncate=body.truncate or truncate,
     )
 
 
@@ -531,7 +547,9 @@ def delete_note(
     if row is None:
         raise notes.NoteNotFound()
     if row["author_id"] != author and role != "admin":
-        raise HTTPException(status_code=403, detail="only author or admin may delete")
+        raise HTTPException(
+            status_code=403, detail="only author or admin may delete"
+        )
     # Version may come via If-Match header (preferred, REST-idiomatic) or
     # ?version= query param. One of them is required.
     expected = notes.parse_if_match(request.headers.get("if-match"))
@@ -640,7 +658,9 @@ def upsert_member(
             and body.role != "admin"
             and _admin_count(conn, team_id) <= 1
         ):
-            raise HTTPException(status_code=400, detail="cannot demote last admin")
+            raise HTTPException(
+                status_code=400, detail="cannot demote last admin"
+            )
         conn.execute(
             """INSERT INTO memberships (team_id, member_id, role, created_at)
                VALUES (?, ?, ?, ?)
@@ -691,7 +711,9 @@ def remove_member(
             auth.member_role(conn, team_id, member_id) == "admin"
             and _admin_count(conn, team_id) <= 1
         ):
-            raise HTTPException(status_code=400, detail="cannot remove last admin")
+            raise HTTPException(
+                status_code=400, detail="cannot remove last admin"
+            )
         cur = conn.execute(
             "DELETE FROM memberships WHERE team_id = ? AND member_id = ?",
             (team_id, member_id),

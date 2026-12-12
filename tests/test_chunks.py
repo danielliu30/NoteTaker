@@ -48,9 +48,7 @@ def test_chunked_read_length_clamped_to_end(client):
 
 def test_chunked_read_offset_past_end_400(client):
     n = _create(client, content="hi")
-    resp = client.get(
-        f"/teams/eng/notes/{n['id']}?offset=5", headers=AUTHOR
-    )
+    resp = client.get(f"/teams/eng/notes/{n['id']}?offset=5", headers=AUTHOR)
     assert resp.status_code == 400
 
 

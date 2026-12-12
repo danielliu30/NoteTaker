@@ -1,5 +1,5 @@
-from app.cache import BlobCache
 from app import store
+from app.cache import BlobCache
 from tests.conftest import AUTHOR
 from tests.test_notes import _create
 
@@ -23,7 +23,9 @@ def test_get_note_served_from_cache(client, monkeypatch):
     # If the blob were re-read from disk this would raise — proving the
     # second GET came from cache.
     monkeypatch.setattr(
-        store, "read_blob_ref", lambda ref: (_ for _ in ()).throw(AssertionError)
+        store,
+        "read_blob_ref",
+        lambda ref: (_ for _ in ()).throw(AssertionError),
     )
     second = client.get(f"/teams/eng/notes/{n['id']}", headers=AUTHOR)
     assert second.json()["content"] == "cached"

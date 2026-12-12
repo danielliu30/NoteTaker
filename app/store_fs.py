@@ -22,7 +22,9 @@ def stage_blob(note_id: str, version: int, data: bytes) -> Path:
     for i in range(0, len(data), store.CHUNK_SIZE):
         name = store._chunk_name(i // store.CHUNK_SIZE)
         chunk_tmp = tmp / (name + ".tmp")
-        chunk_tmp.write_bytes(store._encode_chunk(data[i : i + store.CHUNK_SIZE]))
+        chunk_tmp.write_bytes(
+            store._encode_chunk(data[i : i + store.CHUNK_SIZE])
+        )
         os.replace(chunk_tmp, tmp / name)
     return tmp
 

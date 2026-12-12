@@ -159,5 +159,7 @@ def test_concurrent_chunked_writes_serialize(client):
 
     results = _race(client, lambda i: write("AAAA" if i == 0 else "BBBB"))
     assert sorted(results) == [200, 409]
-    content = client.get(f"/teams/eng/notes/{note_id}", headers=AUTHOR).json()["content"]
+    content = client.get(f"/teams/eng/notes/{note_id}", headers=AUTHOR).json()[
+        "content"
+    ]
     assert content in ("AAAA", "BBBB")  # never "AAAABBBB" or mixed

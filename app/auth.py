@@ -14,6 +14,7 @@ def validate_id(value: str, what: str = "id") -> str:
         )
     return value
 
+
 # Role -> permissions. Ordered by capability: viewer reads, editor reads
 # and writes, admin additionally deletes and manages membership.
 ROLE_PERMS = {
@@ -27,7 +28,9 @@ def get_author_id(x_author_id: str | None = Header(default=None)) -> str:
     # MVP auth stub: identity comes from a header. Real authN would verify
     # a token here; authZ is enforced separately via memberships.
     if not x_author_id:
-        raise HTTPException(status_code=401, detail="missing X-Author-Id header")
+        raise HTTPException(
+            status_code=401, detail="missing X-Author-Id header"
+        )
     return validate_id(x_author_id, "X-Author-Id")
 
 

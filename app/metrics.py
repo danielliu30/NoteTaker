@@ -6,7 +6,6 @@ restart — fine for a single-node demo; a real deployment would push to
 Prometheus/OTel instead.
 """
 
-import os
 import time
 from collections import defaultdict
 

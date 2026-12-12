@@ -8,9 +8,7 @@ H = AUTHOR
 
 def test_full_note_lifecycle(client):
     # 1. admin bootstraps a member
-    client.put(
-        "/teams/eng/members/carol", json={"role": "editor"}, headers=H
-    )
+    client.put("/teams/eng/members/carol", json={"role": "editor"}, headers=H)
     carol = {"X-Author-Id": "carol"}
 
     # 2. carol captures a note (manual entry)
@@ -65,13 +63,26 @@ def test_full_note_lifecycle(client):
         headers=carol,
     )
     assert r.status_code == 200
-    assert client.get(f"/teams/eng/notes/{nid}", headers=H).json()["content"] == "initial draft"
+    assert (
+        client.get(f"/teams/eng/notes/{nid}", headers=H).json()["content"]
+        == "initial draft"
+    )
 
     # 7. bob (editor) cannot delete carol's note; admin can
     bob = {"X-Author-Id": "bob"}
     cur = client.get(f"/teams/eng/notes/{nid}", headers=H).json()["version"]
-    assert client.delete(f"/teams/eng/notes/{nid}?version={cur}", headers=bob).status_code == 403
-    assert client.delete(f"/teams/eng/notes/{nid}?version={cur}", headers=H).status_code == 204
+    assert (
+        client.delete(
+            f"/teams/eng/notes/{nid}?version={cur}", headers=bob
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            f"/teams/eng/notes/{nid}?version={cur}", headers=H
+        ).status_code
+        == 204
+    )
     assert client.get(f"/teams/eng/notes/{nid}", headers=H).status_code == 404
 
 
@@ -118,7 +129,12 @@ def test_file_note_journey(client, tmp_path):
     assert got.content[100:] == payload[100:]
 
     # cleanup
-    assert client.delete(f"/teams/eng/notes/{nid}?version=2", headers=H).status_code == 204
+    assert (
+        client.delete(
+            f"/teams/eng/notes/{nid}?version=2", headers=H
+        ).status_code
+        == 204
+    )
 
 
 def test_retry_queue_journey(client, monkeypatch):
@@ -164,6 +180,12 @@ def test_cross_team_isolation_journey(client):
 
     dave = {"X-Author-Id": "dave"}
     # dave is editor on design only
-    assert client.get("/teams/design/notes", headers=dave).json()[0]["id"] == n2["id"]
-    assert client.get(f"/teams/eng/notes/{n1['id']}", headers=dave).status_code == 403
+    assert (
+        client.get("/teams/design/notes", headers=dave).json()[0]["id"]
+        == n2["id"]
+    )
+    assert (
+        client.get(f"/teams/eng/notes/{n1['id']}", headers=dave).status_code
+        == 403
+    )
     assert client.get("/teams/eng/notes", headers=dave).status_code == 403

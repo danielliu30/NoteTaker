@@ -52,7 +52,9 @@ def test_concurrent_writes_same_version_exactly_one_wins(client):
     results = []
 
     def write(data):
-        results.append(_put(client, n["id"], 1, offset=4, data=data).status_code)
+        results.append(
+            _put(client, n["id"], 1, offset=4, data=data).status_code
+        )
 
     threads = [threading.Thread(target=write, args=(d,)) for d in ("A", "B")]
     for t in threads:

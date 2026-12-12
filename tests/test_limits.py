@@ -46,7 +46,8 @@ def test_upload_over_limit_413(client, tiny_limit):
 
 def test_write_past_limit_413(client, tiny_limit):
     n = client.post(
-        "/teams/eng/notes", json={"title": "n", "content": "x" * 512},
+        "/teams/eng/notes",
+        json={"title": "n", "content": "x" * 512},
         headers=AUTHOR,
     ).json()
     # append 600 bytes at offset 512 -> 1112 > 1024 limit
@@ -64,12 +65,18 @@ def test_write_past_limit_413(client, tiny_limit):
 
 def test_truncate_over_limit_413(client, tiny_limit):
     n = client.post(
-        "/teams/eng/notes", json={"title": "n", "content": "x" * 100}, headers=AUTHOR
+        "/teams/eng/notes",
+        json={"title": "n", "content": "x" * 100},
+        headers=AUTHOR,
     ).json()
     r = client.put(
         f"/teams/eng/notes/{n['id']}/content",
-        json={"offset": 0, "data": "y" * 2000,
-              "expected_version": 1, "truncate": True},
+        json={
+            "offset": 0,
+            "data": "y" * 2000,
+            "expected_version": 1,
+            "truncate": True,
+        },
         headers=AUTHOR,
     )
     assert r.status_code == 413
@@ -83,13 +90,18 @@ def test_revert_never_exceeds_limit(client, monkeypatch):
     # shrank below it, rejecting is correct and safe.
     monkeypatch.setattr(store, "MAX_NOTE_BYTES", 2048)
     n = client.post(
-        "/teams/eng/notes", json={"title": "n", "content": "a" * 1500},
+        "/teams/eng/notes",
+        json={"title": "n", "content": "a" * 1500},
         headers=AUTHOR,
     ).json()
     client.put(
         f"/teams/eng/notes/{n['id']}/content",
-        json={"offset": 0, "data": "b" * 1500,
-              "expected_version": 1, "truncate": True},
+        json={
+            "offset": 0,
+            "data": "b" * 1500,
+            "expected_version": 1,
+            "truncate": True,
+        },
         headers=AUTHOR,
     )
     monkeypatch.setattr(store, "MAX_NOTE_BYTES", 1000)

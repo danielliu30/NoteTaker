@@ -4,7 +4,9 @@ from app import transcription
 
 
 def test_manual_provider_passthrough():
-    assert transcription.ManualProvider().transcribe("hello".encode()) == "hello"
+    assert (
+        transcription.ManualProvider().transcribe("hello".encode()) == "hello"
+    )
 
 
 def test_unavailable_tts_raises():

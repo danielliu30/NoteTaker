@@ -38,13 +38,14 @@ def test_limit_is_per_team_and_author(client, monkeypatch):
     client.get("/teams/eng/notes", headers=AUTHOR)
     client.get("/teams/eng/notes", headers=AUTHOR)
     # Different author on same team: fresh bucket.
-    assert client.get(
-        "/teams/eng/notes", headers={"X-Author-Id": "bob"}
-    ).status_code == 200
+    assert (
+        client.get(
+            "/teams/eng/notes", headers={"X-Author-Id": "bob"}
+        ).status_code
+        == 200
+    )
     # Same author, different team: fresh bucket.
-    assert client.get(
-        "/teams/design/notes", headers=AUTHOR
-    ).status_code == 200
+    assert client.get("/teams/design/notes", headers=AUTHOR).status_code == 200
 
 
 def test_unauthenticated_falls_back_to_ip(client, monkeypatch):

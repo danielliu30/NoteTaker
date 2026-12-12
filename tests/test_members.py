@@ -13,7 +13,9 @@ def test_admin_can_add_member(client):
 
     # carol can now write
     resp = client.post(
-        "/teams/eng/notes", json={"title": "hi"}, headers={"X-Author-Id": "carol"}
+        "/teams/eng/notes",
+        json={"title": "hi"},
+        headers={"X-Author-Id": "carol"},
     )
     assert resp.status_code == 201
 
@@ -53,7 +55,10 @@ def test_remove_member(client):
     )
     resp = client.delete("/teams/eng/members/carol", headers=AUTHOR)
     assert resp.status_code == 204
-    assert client.delete("/teams/eng/members/carol", headers=AUTHOR).status_code == 404
+    assert (
+        client.delete("/teams/eng/members/carol", headers=AUTHOR).status_code
+        == 404
+    )
 
 
 def test_cannot_demote_last_admin(client):

@@ -53,7 +53,9 @@ def _total_memory_bytes() -> int | None:
 
             status = _MemStatus()
             status.dwLength = ctypes.sizeof(_MemStatus)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(
+                ctypes.byref(status)
+            ):
                 return status.ullTotalPhys
         except Exception:
             pass

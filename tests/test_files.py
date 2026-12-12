@@ -26,9 +26,7 @@ def test_upload_binary_file_roundtrip(client):
     )
     assert resp.status_code == 201
     n = resp.json()
-    got = client.get(
-        f"/teams/eng/notes/{n['id']}?raw=1", headers=AUTHOR
-    )
+    got = client.get(f"/teams/eng/notes/{n['id']}?raw=1", headers=AUTHOR)
     assert got.content == payload
     assert got.headers["x-note-size"] == str(len(payload))
 

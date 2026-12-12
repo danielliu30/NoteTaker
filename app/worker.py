@@ -33,7 +33,9 @@ async def process_pending() -> int:
         }
         headers[REPLAY_HEADER] = "1"
         try:
-            body = item["body_path"].read_bytes() if item.get("body_path") else b""
+            body = (
+                item["body_path"].read_bytes() if item.get("body_path") else b""
+            )
             resp = await _client.request(
                 item["method"], item["path"], headers=headers, content=body
             )

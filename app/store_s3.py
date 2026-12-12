@@ -76,16 +76,24 @@ def stage_blob(note_id: str, version: int, data: bytes):
 def publish_blob(data: bytes, note_id: str, version: int) -> str:
     ref = store.blob_ref(note_id, version)
     for i in range(0, len(data), store.CHUNK_SIZE):
-        _put_chunk(ref, i // store.CHUNK_SIZE,
-                   store._encode_chunk(data[i : i + store.CHUNK_SIZE]))
+        _put_chunk(
+            ref,
+            i // store.CHUNK_SIZE,
+            store._encode_chunk(data[i : i + store.CHUNK_SIZE]),
+        )
     # Marker object: an EMPTY note writes zero chunk objects, which would
     # be indistinguishable from a deleted blob. The manifest's existence
     # is the "this version exists" signal (fs backend gets this free from
     # the empty version dir).
     from io import BytesIO
 
-    _s3().put_object(_bucket(), f"{ref}/manifest", BytesIO(b""), 0,
-                     content_type="application/octet-stream")
+    _s3().put_object(
+        _bucket(),
+        f"{ref}/manifest",
+        BytesIO(b""),
+        0,
+        content_type="application/octet-stream",
+    )
     return ref
 
 

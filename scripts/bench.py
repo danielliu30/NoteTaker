@@ -19,7 +19,7 @@ os.environ["BLUESATAQ_DATA_DIR"] = str(tmp)
 
 from app import store  # noqa: E402
 
-TEXT = (b"the quick brown fox jumps over the lazy dog\n" * 200)  # ~9KB
+TEXT = b"the quick brown fox jumps over the lazy dog\n" * 200  # ~9KB
 BINARY = os.urandom(1024 * 1024)  # 1MB incompressible
 
 
@@ -51,8 +51,6 @@ def bench_store():
 def bench_codec():
     print("== codec only (per 64KiB chunk, median of 200) ==")
     chunk = TEXT * 8  # ~72KB -> two-ish chunks worth
-    comp = store._COMPRESSOR
-    dec = store._DECOMPRESSOR
 
     def enc():
         return store._encode_chunk(chunk)
@@ -73,6 +71,7 @@ def bench_api():
     print("== API via TestClient (median of 15) ==")
     os.environ["BLUESATAQ_WORKER_INTERVAL"] = "3600"
     from fastapi.testclient import TestClient
+
     from app import db, queue
     from app.main import app
 
@@ -94,7 +93,10 @@ def bench_api():
             payload = (b"note line\n" * (size_kb * 1024 // 9))[: size_kb * 1024]
             r = c.post(
                 "/teams/eng/notes",
-                json={"title": f"s{size_kb}", "content": payload.decode("latin1")},
+                json={
+                    "title": f"s{size_kb}",
+                    "content": payload.decode("latin1"),
+                },
                 headers=H,
             )
             nid = r.json()["id"]
@@ -104,7 +106,9 @@ def bench_api():
                 return c.get(f"/teams/eng/notes/{nid}", headers=H)
 
             med, lo, hi = timeit(rd, n=15)
-            print(f"  read  {size_kb:>5}KB note: {med:8.2f} ms (min {lo:.2f} max {hi:.2f})")
+            print(
+                f"  read  {size_kb:>5}KB note: {med:8.2f} ms (min {lo:.2f} max {hi:.2f})"
+            )
 
             def wr():
                 return c.put(
@@ -125,7 +129,9 @@ def bench_api():
                 ts.append((time.perf_counter() - t0) * 1000)
                 if rr.status_code == 200:
                     ver = rr.json()["version"]
-            print(f"  write {size_kb:>5}KB note: {statistics.median(ts):8.2f} ms")
+            print(
+                f"  write {size_kb:>5}KB note: {statistics.median(ts):8.2f} ms"
+            )
 
 
 def bench_concurrent_writes():
@@ -134,6 +140,7 @@ def bench_concurrent_writes():
 
     os.environ["BLUESATAQ_WORKER_INTERVAL"] = "3600"
     from fastapi.testclient import TestClient
+
     from app import db, queue
     from app.main import app
 
@@ -179,7 +186,7 @@ def bench_concurrent_writes():
             dt = (time.perf_counter() - t0) * 1000
             ok = codes.count(200)
             print(
-                f"  {writers:>3} writers: {ok} ok / {len(codes)-ok} 409 "
+                f"  {writers:>3} writers: {ok} ok / {len(codes) - ok} 409 "
                 f"in {dt:7.1f} ms total"
             )
 

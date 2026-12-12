@@ -49,9 +49,7 @@ def test_persistent_failure_goes_to_dead_letter(client, monkeypatch):
         raise sqlite3.OperationalError("db down")
 
     monkeypatch.setattr(notes, "create_note", always_fail)
-    resp = client.post(
-        "/teams/eng/notes", json={"title": "t"}, headers=AUTHOR
-    )
+    resp = client.post("/teams/eng/notes", json={"title": "t"}, headers=AUTHOR)
     assert resp.status_code == 202
 
     # Each process_pending replays once; the replay hits the same patched

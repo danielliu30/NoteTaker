@@ -6,14 +6,15 @@ CAROL = {"X-Author-Id": "carol"}  # not a member of eng
 
 def test_non_member_gets_403_on_reads(client):
     n = _create(client)
-    assert client.get(f"/teams/eng/notes/{n['id']}", headers=CAROL).status_code == 403
+    assert (
+        client.get(f"/teams/eng/notes/{n['id']}", headers=CAROL).status_code
+        == 403
+    )
     assert client.get("/teams/eng/notes", headers=CAROL).status_code == 403
 
 
 def test_non_member_gets_403_on_writes(client):
-    resp = client.post(
-        "/teams/eng/notes", json={"title": "t"}, headers=CAROL
-    )
+    resp = client.post("/teams/eng/notes", json={"title": "t"}, headers=CAROL)
     assert resp.status_code == 403
 
 
@@ -33,7 +34,10 @@ def test_viewer_can_read_not_write(client):
     assert r.status_code == 200
 
     n = _create(client)
-    assert client.get(f"/teams/eng/notes/{n['id']}", headers=CAROL).status_code == 200
+    assert (
+        client.get(f"/teams/eng/notes/{n['id']}", headers=CAROL).status_code
+        == 200
+    )
     assert client.get("/teams/eng/notes", headers=CAROL).status_code == 200
 
     resp = client.put(
@@ -42,9 +46,7 @@ def test_viewer_can_read_not_write(client):
         headers=CAROL,
     )
     assert resp.status_code == 403
-    resp = client.post(
-        "/teams/eng/notes", json={"title": "no"}, headers=CAROL
-    )
+    resp = client.post("/teams/eng/notes", json={"title": "no"}, headers=CAROL)
     assert resp.status_code == 403
 
 

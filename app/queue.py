@@ -108,8 +108,10 @@ def reschedule(item: dict) -> None:
     if item["attempts"] >= MAX_ATTEMPTS:
         mark_dead(item)
         return
-    delay = min(BASE_BACKOFF_SECONDS * (2 ** (item["attempts"] - 1)),
-                MAX_BACKOFF_SECONDS)
+    delay = min(
+        BASE_BACKOFF_SECONDS * (2 ** (item["attempts"] - 1)),
+        MAX_BACKOFF_SECONDS,
+    )
     item["next_attempt"] = time.time() + delay
     # body_path is a runtime-only Path added by pending(); don't persist it.
     persisted = {k: v for k, v in item.items() if k != "body_path"}

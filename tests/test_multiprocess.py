@@ -34,7 +34,9 @@ def _wait_health(port: int, timeout: float = 20.0) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as r:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/health", timeout=1
+            ) as r:
                 if r.status == 200:
                     return
         except Exception:
@@ -55,10 +57,20 @@ def workers(tmp_path_factory):
     for _ in range(WORKERS):
         port = _free_port()
         p = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app",
-             "--host", "127.0.0.1", "--port", str(port)],
-            cwd=ROOT, env=env,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "app.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         procs.append(p)
         bases.append(f"http://127.0.0.1:{port}")
@@ -74,21 +86,32 @@ def workers(tmp_path_factory):
 def _put(base: str, note_id: str, expected: int, data: str):
     return httpx.put(
         f"{base}/teams/eng/notes/{note_id}/content",
-        json={"offset": 0, "data": data,
-              "expected_version": expected, "truncate": True},
-        headers=AUTHOR, timeout=15,
+        json={
+            "offset": 0,
+            "data": data,
+            "expected_version": expected,
+            "truncate": True,
+        },
+        headers=AUTHOR,
+        timeout=15,
     )
 
 
 def _get(base: str, note_id: str):
-    r = httpx.get(f"{base}/teams/eng/notes/{note_id}", headers=AUTHOR, timeout=15)
+    r = httpx.get(
+        f"{base}/teams/eng/notes/{note_id}", headers=AUTHOR, timeout=15
+    )
     return r
 
 
 def test_concurrent_writes_across_processes_one_winner_clean_content(workers):
     # Create through worker 0.
-    r = httpx.post(f"{workers[0]}/teams/eng/notes",
-                   json={"title": "mp", "content": "seed"}, headers=AUTHOR, timeout=15)
+    r = httpx.post(
+        f"{workers[0]}/teams/eng/notes",
+        json={"title": "mp", "content": "seed"},
+        headers=AUTHOR,
+        timeout=15,
+    )
     assert r.status_code == 201
     note_id = r.json()["id"]
 
@@ -115,22 +138,32 @@ def test_concurrent_writes_across_processes_one_winner_clean_content(workers):
 def test_concurrent_retries_after_conflict_converge(workers):
     # Losers retry with the fresh version: sequential-ish convergence even
     # when issued simultaneously across processes.
-    r = httpx.post(f"{workers[0]}/teams/eng/notes",
-                   json={"title": "mp2", "content": "seed"}, headers=AUTHOR, timeout=15)
+    r = httpx.post(
+        f"{workers[0]}/teams/eng/notes",
+        json={"title": "mp2", "content": "seed"},
+        headers=AUTHOR,
+        timeout=15,
+    )
     note_id = r.json()["id"]
 
     # Round 1: everyone races v1 -> one winner (v2).
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
-        codes = list(ex.map(
-            lambda i: _put(workers[i], note_id, 1, f"r1-{i}").status_code,
-            range(WORKERS)))
+        codes = list(
+            ex.map(
+                lambda i: _put(workers[i], note_id, 1, f"r1-{i}").status_code,
+                range(WORKERS),
+            )
+        )
     assert codes.count(200) == 1
 
     # Round 2: all losers retry against v2 simultaneously -> one more winner.
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
-        codes = list(ex.map(
-            lambda i: _put(workers[i], note_id, 2, f"r2-{i}").status_code,
-            range(WORKERS)))
+        codes = list(
+            ex.map(
+                lambda i: _put(workers[i], note_id, 2, f"r2-{i}").status_code,
+                range(WORKERS),
+            )
+        )
     assert codes.count(200) == 1
     assert codes.count(409) == WORKERS - 1
 
@@ -140,8 +173,12 @@ def test_concurrent_retries_after_conflict_converge(workers):
 
 
 def test_write_vs_delete_across_processes(workers):
-    r = httpx.post(f"{workers[0]}/teams/eng/notes",
-                   json={"title": "mp3", "content": "seed"}, headers=AUTHOR, timeout=15)
+    r = httpx.post(
+        f"{workers[0]}/teams/eng/notes",
+        json={"title": "mp3", "content": "seed"},
+        headers=AUTHOR,
+        timeout=15,
+    )
     note_id = r.json()["id"]
 
     def write(i):
@@ -150,7 +187,9 @@ def test_write_vs_delete_across_processes(workers):
     def delete(i):
         return httpx.delete(
             f"{workers[i % WORKERS]}/teams/eng/notes/{note_id}?version=1",
-            headers=AUTHOR, timeout=15).status_code
+            headers=AUTHOR,
+            timeout=15,
+        ).status_code
 
     with ThreadPoolExecutor(max_workers=6) as ex:
         futs = [ex.submit(write, i) for i in range(3)]

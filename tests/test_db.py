@@ -22,7 +22,11 @@ def test_init_schema_creates_table_and_indexes(tmp_path):
         )
     }
     assert "notes" in names
-    assert {"idx_notes_team", "idx_notes_team_author", "idx_notes_updated"} <= names
+    assert {
+        "idx_notes_team",
+        "idx_notes_team_author",
+        "idx_notes_updated",
+    } <= names
     conn.close()
 
 

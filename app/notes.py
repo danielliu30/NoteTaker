@@ -15,7 +15,9 @@ class NoteNotFound(Exception):
 class VersionConflict(Exception):
     def __init__(self, current_version: int):
         self.current_version = current_version
-        super().__init__(f"version conflict, current version is {current_version}")
+        super().__init__(
+            f"version conflict, current version is {current_version}"
+        )
 
 
 class BadOffset(Exception):
@@ -84,8 +86,9 @@ def _check_size(data: bytes) -> None:
         )
 
 
-def create_note(conn, team_id: str, author_id: str, title: str,
-                data: bytes, key: str) -> tuple[dict, bool]:
+def create_note(
+    conn, team_id: str, author_id: str, title: str, data: bytes, key: str
+) -> tuple[dict, bool]:
     # Returns (note_dict, created). A replayed create with the same
     # idempotency key returns the existing note instead of duplicating it.
     _check_size(data)
@@ -161,9 +164,14 @@ def get_note(conn, team_id: str, note_id: str):
     return row_to_dict(row), data
 
 
-def list_notes(conn, team_id: str, author_id: str | None, q: str | None,
-               limit: int | None = None, offset: int = 0
-               ) -> tuple[list[dict], int]:
+def list_notes(
+    conn,
+    team_id: str,
+    author_id: str | None,
+    q: str | None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
     # Metadata only — never touches blob storage, so listing stays cheap
     # regardless of note size. instr() gives case-insensitive substring
     # search without LIKE wildcard-escaping headaches. Returns
@@ -186,8 +194,14 @@ def list_notes(conn, team_id: str, author_id: str | None, q: str | None,
     return [row_to_dict(r) for r in conn.execute(sql, params)], total
 
 
-def _cas_update(conn, team_id: str, note_id: str, expected_version: int,
-                assignments: str, params: list) -> bool:
+def _cas_update(
+    conn,
+    team_id: str,
+    note_id: str,
+    expected_version: int,
+    assignments: str,
+    params: list,
+) -> bool:
     # The UPDATE lands only if the row is still at expected_version.
     # Returns False on rowcount == 0 (someone else committed first).
     # Does NOT commit — blob-publishing callers commit after the rename
@@ -209,10 +223,17 @@ def _cas_failed(conn, team_id: str, note_id: str) -> None:
     raise VersionConflict(row["version"])
 
 
-def _bump(conn, team_id: str, note_id: str, expected_version: int,
-          assignments: str, params: list) -> dict:
-    if not _cas_update(conn, team_id, note_id, expected_version,
-                       assignments, params):
+def _bump(
+    conn,
+    team_id: str,
+    note_id: str,
+    expected_version: int,
+    assignments: str,
+    params: list,
+) -> dict:
+    if not _cas_update(
+        conn, team_id, note_id, expected_version, assignments, params
+    ):
         _cas_failed(conn, team_id, note_id)
     conn.commit()
     return row_to_dict(get_row(conn, team_id, note_id))
@@ -225,8 +246,15 @@ def _check_version(row, expected_version: int) -> None:
         raise VersionConflict(row["version"])
 
 
-def update_content(conn, team_id: str, note_id: str, expected_version: int,
-                   offset: int, data: bytes, truncate: bool = False) -> dict:
+def update_content(
+    conn,
+    team_id: str,
+    note_id: str,
+    expected_version: int,
+    offset: int,
+    data: bytes,
+    truncate: bool = False,
+) -> dict:
     # Chunk semantics: `data` replaces the bytes starting at `offset`.
     # offset == size appends; offset < size overwrites; offset > size is a
     # gap and rejected. Gaps are rejected because sparse content has no
@@ -243,7 +271,7 @@ def update_content(conn, team_id: str, note_id: str, expected_version: int,
                 raise BadOffset(
                     f"offset {offset} beyond end of note ({len(current)} bytes)"
                 )
-            new_data = current[:offset] + data + current[offset + len(data):]
+            new_data = current[:offset] + data + current[offset + len(data) :]
         _check_size(new_data)
         n = row["version"] + 1
         # Stage -> CAS (uncommitted) -> publish -> commit. Only the CAS
@@ -252,9 +280,14 @@ def update_content(conn, team_id: str, note_id: str, expected_version: int,
         # doesn't cover cross-process races).
         tmp = store.stage_blob(note_id, n, new_data)
         try:
-            if not _cas_update(conn, team_id, note_id, expected_version,
-                               "blob_ref = ?, size_bytes = ?",
-                               [store.blob_ref(note_id, n), len(new_data)]):
+            if not _cas_update(
+                conn,
+                team_id,
+                note_id,
+                expected_version,
+                "blob_ref = ?, size_bytes = ?",
+                [store.blob_ref(note_id, n), len(new_data)],
+            ):
                 _cas_failed(conn, team_id, note_id)
             store.publish_blob(tmp, note_id, n)
             conn.commit()
@@ -265,15 +298,17 @@ def update_content(conn, team_id: str, note_id: str, expected_version: int,
         return row_to_dict(get_row(conn, team_id, note_id))
 
 
-def update_title(conn, team_id: str, note_id: str, expected_version: int,
-                 title: str) -> dict:
+def update_title(
+    conn, team_id: str, note_id: str, expected_version: int, title: str
+) -> dict:
     # Title-only edit: bumps version for optimistic concurrency but reuses
     # the existing blob — blob_ref on the row stays valid.
     with _WRITE_LOCK:
         row = get_row(conn, team_id, note_id)
         _check_version(row, expected_version)
-        return _bump(conn, team_id, note_id, expected_version,
-                     "title = ?", [title])
+        return _bump(
+            conn, team_id, note_id, expected_version, "title = ?", [title]
+        )
 
 
 def content_versions(note_id: str) -> list[int]:
@@ -287,12 +322,15 @@ def _resolve_content_version(note_id: str, target_version: int) -> int:
     # "State as of version N" = the newest content version <= N.
     candidates = [v for v in content_versions(note_id) if v <= target_version]
     if not candidates:
-        raise VersionNotFound(f"no content at or before version {target_version}")
+        raise VersionNotFound(
+            f"no content at or before version {target_version}"
+        )
     return max(candidates)
 
 
-def get_version_content(conn, team_id: str, note_id: str,
-                        target_version: int) -> dict:
+def get_version_content(
+    conn, team_id: str, note_id: str, target_version: int
+) -> dict:
     # Read-only preview of a historical version — same "state as of
     # version N" resolution as revert (title-only bumps share a blob).
     # Historical blobs are immutable, but a delete racing this read can
@@ -316,8 +354,9 @@ def get_version_content(conn, team_id: str, note_id: str,
     }
 
 
-def revert_note(conn, team_id: str, note_id: str, target_version: int,
-                expected_version: int) -> dict:
+def revert_note(
+    conn, team_id: str, note_id: str, target_version: int, expected_version: int
+) -> dict:
     # Undo = copy an old version's content forward as a NEW version. History
     # is append-only (immutable blobs), so "undo" never destroys the
     # revisions being reverted away from — you can always revert again.
@@ -332,9 +371,14 @@ def revert_note(conn, team_id: str, note_id: str, target_version: int,
         n = row["version"] + 1
         tmp = store.stage_blob(note_id, n, data)
         try:
-            if not _cas_update(conn, team_id, note_id, expected_version,
-                               "blob_ref = ?, size_bytes = ?",
-                               [store.blob_ref(note_id, n), len(data)]):
+            if not _cas_update(
+                conn,
+                team_id,
+                note_id,
+                expected_version,
+                "blob_ref = ?, size_bytes = ?",
+                [store.blob_ref(note_id, n), len(data)],
+            ):
                 _cas_failed(conn, team_id, note_id)
             store.publish_blob(tmp, note_id, n)
             conn.commit()
@@ -345,7 +389,9 @@ def revert_note(conn, team_id: str, note_id: str, target_version: int,
         return row_to_dict(get_row(conn, team_id, note_id))
 
 
-def delete_note(conn, team_id: str, note_id: str, expected_version: int) -> None:
+def delete_note(
+    conn, team_id: str, note_id: str, expected_version: int
+) -> None:
     # Same CAS pattern as updates: the DELETE only lands if the caller's
     # version is still current, so a stale client can't delete a note that
     # has moved on. Blobs are removed after the row commit; a reader that

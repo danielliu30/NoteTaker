@@ -19,9 +19,7 @@ def test_create_note(client):
 
 
 def test_create_note_empty_content(client):
-    resp = client.post(
-        "/teams/eng/notes", json={"title": "t"}, headers=AUTHOR
-    )
+    resp = client.post("/teams/eng/notes", json={"title": "t"}, headers=AUTHOR)
     assert resp.status_code == 201
     assert resp.json()["size_bytes"] == 0
 
@@ -32,9 +30,7 @@ def test_create_note_requires_author(client):
 
 
 def test_create_note_rejects_empty_title(client):
-    resp = client.post(
-        "/teams/eng/notes", json={"title": ""}, headers=AUTHOR
-    )
+    resp = client.post("/teams/eng/notes", json={"title": ""}, headers=AUTHOR)
     assert resp.status_code == 422
 
 
@@ -122,17 +118,24 @@ def test_list_notes_total_counts_filters(client):
 
 
 def test_list_notes_pagination_bounds(client):
-    assert client.get("/teams/eng/notes?limit=0", headers=AUTHOR).status_code == 422
-    assert client.get("/teams/eng/notes?limit=1001", headers=AUTHOR).status_code == 422
-    assert client.get("/teams/eng/notes?offset=-1", headers=AUTHOR).status_code == 422
+    assert (
+        client.get("/teams/eng/notes?limit=0", headers=AUTHOR).status_code
+        == 422
+    )
+    assert (
+        client.get("/teams/eng/notes?limit=1001", headers=AUTHOR).status_code
+        == 422
+    )
+    assert (
+        client.get("/teams/eng/notes?offset=-1", headers=AUTHOR).status_code
+        == 422
+    )
 
 
 def test_validation_error_shape_is_consistent(client):
     # Every error body uses {"detail": str}; FastAPI's default 422 puts an
     # array in detail — the handler normalizes it.
-    r = client.post(
-        "/teams/eng/notes", json={"title": ""}, headers=AUTHOR
-    )
+    r = client.post("/teams/eng/notes", json={"title": ""}, headers=AUTHOR)
     assert r.status_code == 422
     body = r.json()
     assert isinstance(body["detail"], str)
@@ -163,7 +166,8 @@ def test_torn_blob_read_returns_404_not_corrupt_data(client, monkeypatch):
     from app import store
 
     n = client.post(
-        "/teams/eng/notes", json={"title": "n", "content": "hello world"},
+        "/teams/eng/notes",
+        json={"title": "n", "content": "hello world"},
         headers=AUTHOR,
     ).json()
     monkeypatch.setattr(store, "read_blob_ref", lambda ref: b"hello")

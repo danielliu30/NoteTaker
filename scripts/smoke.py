@@ -101,7 +101,10 @@ def run_checks():
     check("POST /notes -> 201", r.status_code == 201)
     note = r.json()
     nid, v = note["id"], note["version"]
-    check("create fields", note["team_id"] == "eng" and note["author_id"] == "alice")
+    check(
+        "create fields",
+        note["team_id"] == "eng" and note["author_id"] == "alice",
+    )
 
     # idempotent replay -> 200 same id
     r2 = c.post(
@@ -109,21 +112,27 @@ def run_checks():
         json={"title": "smoke", "content": "hello"},
         headers=H,
     )
-    check("POST /notes dedupe -> 200 same id",
-          r2.status_code == 200 and r2.json()["id"] == nid)
+    check(
+        "POST /notes dedupe -> 200 same id",
+        r2.status_code == 200 and r2.json()["id"] == nid,
+    )
 
     # read full + chunked + range + raw
     r = c.get(f"/teams/eng/notes/{nid}", headers=H)
     check("GET /notes/{id} content", r.json()["content"] == "hello")
     r = c.get(f"/teams/eng/notes/{nid}?offset=1&length=3", headers=H)
-    check("GET chunk", r.content == b"ell" and r.headers["x-note-version"] == "1")
+    check(
+        "GET chunk", r.content == b"ell" and r.headers["x-note-version"] == "1"
+    )
     r = c.get(f"/teams/eng/notes/{nid}", headers={**H, "Range": "bytes=0-1"})
     check("GET Range", r.content == b"he")
     r = c.get(f"/teams/eng/notes/{nid}?raw=1", headers=H)
     check("GET raw", r.content == b"hello")
 
     # list + filters
-    c.post("/teams/eng/notes", json={"title": "other", "content": "x"}, headers=H)
+    c.post(
+        "/teams/eng/notes", json={"title": "other", "content": "x"}, headers=H
+    )
     r = c.get("/teams/eng/notes?q=smok", headers=H)
     check("GET /notes?q= filter", len(r.json()) == 1)
     r = c.get("/teams/eng/notes?author_id=nobody", headers=H)
@@ -135,13 +144,19 @@ def run_checks():
         json={"offset": 5, "data": " world", "expected_version": v},
         headers=H,
     )
-    check("PUT content -> 200 v2", r.status_code == 200 and r.json()["version"] == 2)
+    check(
+        "PUT content -> 200 v2",
+        r.status_code == 200 and r.json()["version"] == 2,
+    )
     r = c.put(
         f"/teams/eng/notes/{nid}/content",
         json={"offset": 0, "data": "x", "expected_version": 1},
         headers=H,
     )
-    check("PUT stale -> 409", r.status_code == 409 and r.json()["current_version"] == 2)
+    check(
+        "PUT stale -> 409",
+        r.status_code == 409 and r.json()["current_version"] == 2,
+    )
 
     # binary write
     r = c.put(
@@ -157,7 +172,9 @@ def run_checks():
         json={"title": "smoke v2", "expected_version": 3},
         headers=H,
     )
-    check("PATCH title", r.status_code == 200 and r.json()["title"] == "smoke v2")
+    check(
+        "PATCH title", r.status_code == 200 and r.json()["title"] == "smoke v2"
+    )
 
     # versions + revert
     r = c.get(f"/teams/eng/notes/{nid}/versions", headers=H)
@@ -168,7 +185,11 @@ def run_checks():
         headers=H,
     )
     check("POST revert", r.status_code == 200)
-    check("revert content", c.get(f"/teams/eng/notes/{nid}", headers=H).json()["content"] == "hello")
+    check(
+        "revert content",
+        c.get(f"/teams/eng/notes/{nid}", headers=H).json()["content"]
+        == "hello",
+    )
 
     # upload (file format)
     r = c.post(
@@ -179,18 +200,26 @@ def run_checks():
     )
     check("POST upload -> 201", r.status_code == 201)
     unid = r.json()["id"]
-    check("upload raw roundtrip",
-          c.get(f"/teams/eng/notes/{unid}?raw=1", headers=H).content == b"\x00\x01\x02" * 100)
+    check(
+        "upload raw roundtrip",
+        c.get(f"/teams/eng/notes/{unid}?raw=1", headers=H).content
+        == b"\x00\x01\x02" * 100,
+    )
 
     # members: bob (env admin) adds carol as viewer; viewer can't write
-    r = c.put("/teams/eng/members/carol", json={"role": "viewer"},
-              headers={"X-Author-Id": "bob"})
+    r = c.put(
+        "/teams/eng/members/carol",
+        json={"role": "viewer"},
+        headers={"X-Author-Id": "bob"},
+    )
     check("PUT member (admin)", r.status_code == 200)
     carol = {"X-Author-Id": "carol"}
     r = c.post("/teams/eng/notes", json={"title": "no"}, headers=carol)
     check("viewer write -> 403", r.status_code == 403)
-    check("viewer read -> 200",
-          c.get("/teams/eng/notes", headers=carol).status_code == 200)
+    check(
+        "viewer read -> 200",
+        c.get("/teams/eng/notes", headers=carol).status_code == 200,
+    )
     r = c.get("/teams/eng/members", headers=carol)
     check("viewer list members -> 403", r.status_code == 403)
 
@@ -199,7 +228,10 @@ def run_checks():
     check("viewer delete -> 403", r.status_code == 403)
     r = c.delete(f"/teams/eng/notes/{nid}?version=5", headers=H)
     check("admin delete -> 204", r.status_code == 204)
-    check("deleted -> 404", c.get(f"/teams/eng/notes/{nid}", headers=H).status_code == 404)
+    check(
+        "deleted -> 404",
+        c.get(f"/teams/eng/notes/{nid}", headers=H).status_code == 404,
+    )
 
     # delete without version -> 400
     r = c.delete(f"/teams/eng/notes/{unid}", headers=H)
