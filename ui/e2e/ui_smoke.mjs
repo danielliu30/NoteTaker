@@ -64,6 +64,7 @@ async function main() {
       BLUESATAQ_QUEUE_DIR: join(dataDir, "queue"),
       BLUESATAQ_ADMINS: "eng:alice",
       BLUESATAQ_WORKER_INTERVAL: "999",
+      BLUESATAQ_RATE_LIMIT: "0", // smoke isn't testing rate limits
     },
   });
   await waitFor(`${API}/health`);
@@ -153,6 +154,19 @@ async function main() {
   check("UI: revert restores old content", (await ta.inputValue()) === "external edit");
   check("UI: revert bumps version", (await page.locator(".note-meta").textContent()).match(/v\d+/)[0] !== "v2");
 
+  // 5b. preview-before-revert: modal shows old content, confirm reverts
+  const vBefore = Number((await page.locator(".note-meta").textContent()).match(/v(\d+)/)[1]);
+  await page.locator(".editor-actions select").selectOption({ index: 0 }); // oldest version
+  await page.getByRole("button", { name: "Preview" }).click();
+  await sleep(500);
+  check("UI: preview modal opens", await page.locator(".modal").isVisible());
+  check("UI: preview modal shows version content",
+    (await page.locator(".modal-body").textContent()).length > 0);
+  await page.getByRole("button", { name: "Revert to this version" }).click();
+  await sleep(600);
+  const vAfter = Number((await page.locator(".note-meta").textContent()).match(/v(\d+)/)[1]);
+  check("UI: preview revert bumps version", vAfter === vBefore + 1, `${vBefore}->${vAfter}`);
+
   // 6. search filter
   await page.getByPlaceholder("Search titles…").fill("renamed");
   await sleep(600);
@@ -212,6 +226,29 @@ async function main() {
   // 12. cross-team isolation: design team shows empty list for alice? alice isn't a member → error
   await applyIdentity("design", "alice");
   check("UI: non-member team → error toast", (await toastText()).length > 0);
+
+  // 13. pagination — bulk-create >50 notes, "Load more" fetches the rest
+  await applyIdentity("eng", "alice");
+  for (let i = 0; i < 55; i++) {
+    await api("POST", "/teams/eng/notes", { author: "alice", json: { title: `bulk-${i}` } });
+  }
+  await page.reload();
+  await sleep(1200); // list fetch (first page = 50)
+  const loadMore = page.locator(".load-more");
+  check("UI: load-more button appears", await loadMore.isVisible(),
+    `items=${await noteItems().count()} toast="${await toastText()}"`);
+  const lmText = await loadMore.textContent().catch(() => "");
+  check("UI: load-more shows counts", lmText.includes("50 of"), lmText);
+  await loadMore.click();
+  await sleep(800);
+  check("UI: load-more fetches remaining notes",
+    (await noteItems().count()) === 56, `count=${await noteItems().count()}`);
+
+  // 14. metrics endpoint live
+  const mres = await fetch(`${API}/metrics`);
+  const mjson = await mres.json();
+  check("API: /metrics has route stats",
+    mres.ok && Object.keys(mjson.routes || {}).length > 0);
 
   await browser.close();
 
