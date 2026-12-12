@@ -92,8 +92,8 @@ def _custom_openapi():
 
 app.openapi = _custom_openapi
 
-# The optional static UI (static/) is opened as plain files and calls this
-# API cross-origin, so CORS must be open. This is a dev/demo service.
+# The React UI (ui/, or `npm run dev` on :5173) calls this API
+# cross-origin, so CORS must be open. This is a dev/demo service.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
