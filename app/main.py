@@ -70,6 +70,13 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    # Custom response headers the UI reads (pagination total, note
+    # metadata on byte responses). Without expose_headers the browser
+    # hides them from fetch().
+    expose_headers=[
+        "X-Total-Count", "X-Note-Version", "X-Note-Size",
+        "Content-Range", "ETag", "Retry-After",
+    ],
 )
 
 # Added last so it runs outermost — reject floods before any routing.
