@@ -52,8 +52,9 @@ python3.12 -m venv .venv
 
 - `app/` — the API code (FastAPI + SQLite + plain files)
 - `ui/` — the optional React frontend
-- `tests/` — ~140 tests
-- `scripts/` — `smoke.py` (hits a live server), `bench.py` (timing),
+- `tests/` — ~160 tests
+- `scripts/` — `smoke.py` (live server, every endpoint), `smoke_mp.py`
+  (3 worker processes + write races), `bench.py` (timing),
   `probe_limits.py` (size ceiling)
 
 **How notes are stored**
@@ -109,21 +110,40 @@ never lose its last admin. Seed the first admin with
 ## API cheat sheet
 
 All endpoints live under `/teams/{team}/` and need the `X-Author-Id`
-header. Interactive docs at `/docs` once the server is running.
+header. Interactive docs at `/docs` — click **Authorize** and enter
+your member id (e.g. `alice`) to try endpoints in the browser.
 
 | What | Call |
 |---|---|
 | Create note | `POST /notes` `{title, content?}` → `201` |
 | Upload a file as a note | `POST /notes/upload` (form: `title` + `file`) → `201` |
-| List notes | `GET /notes` (`?q=search`, `?author_id=`) |
+| List notes | `GET /notes` (`?q=search`, `?author_id=`, `?limit=`/`?offset=` paging — total in `X-Total-Count` header) |
 | Read a note | `GET /notes/{id}` (add `?offset=&length=` or `Range` header for a slice, `?raw=1` for raw bytes) |
 | Edit content | `PUT /notes/{id}/content` — JSON `{offset, data, expected_version}` or raw bytes + query params; add `"truncate": true` to replace the whole note |
 | Rename | `PATCH /notes/{id}` `{title, expected_version}` |
 | Version history | `GET /notes/{id}/versions` |
+| Preview old version | `GET /notes/{id}/versions/{v}/content` (read-only — see what v3 said before reverting) |
 | Undo | `POST /notes/{id}/revert` `{target_version, expected_version}` |
 | Delete | `DELETE /notes/{id}?version=N` (or `If-Match` header) → `204` |
 | Members | `PUT/GET/DELETE /members/{member}` (admin only) |
 | Ops | `GET /health` (component checks), `GET /metrics` (per-route counts/latency) |
+
+**Quick curl tour** (against `docker compose up`, base `:8000`; every
+`/teams/*` call needs `-H "X-Author-Id: alice"`):
+
+```sh
+curl http://localhost:8000/health                                   # liveness + component checks
+curl http://localhost:8000/metrics                                  # per-route stats
+curl -H "X-Author-Id: alice" "localhost:8000/teams/eng/notes"       # list notes
+curl -H "X-Author-Id: alice" -X POST localhost:8000/teams/eng/notes \
+  -H "Content-Type: application/json" \
+  -d '{"title":"hello","content":"world"}'                          # create -> 201
+curl -H "X-Author-Id: alice" -X PUT \
+  "localhost:8000/teams/eng/notes/{id}/content" \
+  -H "Content-Type: application/json" \
+  -d '{"offset":0,"data":"world!","expected_version":1,"truncate":true}'
+# stale expected_version -> 409 {"detail":"version conflict...","current_version":N}
+```
 
 **What the responses look like**
 
@@ -198,8 +218,8 @@ The MVP proves the correctness model. Productionizing it would add:
   would need operational transforms or CRDTs), comments, sharing links
 - **Voice capture** — a real transcription provider behind the existing
   `TranscriptionProvider` interface (meeting bots for Meet/Zoom)
-- **Operations** — metrics, tracing, rate limiting, backups, CI/CD,
-  staging environment
+- **Operations** — tracing/alerting on top of the existing metrics,
+  backups, CI/CD, staging environment
 
 ## If the database hiccups
 
@@ -221,8 +241,9 @@ clamped between 16 MiB and 1 GiB. Override with
 ## Running the tests
 
 ```sh
-.venv/bin/python -m pytest -q          # ~140 tests: unit + e2e + races
-.venv/bin/python scripts/smoke.py      # live-server check, every endpoint
+.venv/bin/python -m pytest -q          # ~160 tests: unit + e2e + races
+.venv/bin/python scripts/smoke.py       # live-server check, every endpoint
+.venv/bin/python scripts/smoke_mp.py    # same, but 3 real worker processes
 cd ui && npm run test:ui               # browser test (Playwright + Chrome)
 ```
 
