@@ -15,8 +15,9 @@ from fastapi.responses import JSONResponse
 
 _START = time.monotonic()
 
-# route_key -> [requests, failures(5xx), client_errors(4xx), total_ms, max_ms]
-_stats: dict[str, list[float]] = defaultdict(lambda: [0, 0, 0, 0.0, 0.0])
+# route_key -> [requests, failures(5xx), client_errors(4xx), successes(<400),
+#               total_ms, max_ms]
+_stats: dict[str, list[float]] = defaultdict(lambda: [0, 0, 0, 0, 0.0, 0.0])
 
 
 def _route_key(request: Request) -> str:
@@ -37,18 +38,21 @@ async def metrics_middleware(request: Request, call_next):
         s[1] += 1
     elif response.status_code >= 400:
         s[2] += 1
-    s[3] += ms
-    s[4] = max(s[4], ms)
+    else:
+        s[3] += 1
+    s[4] += ms
+    s[5] = max(s[5], ms)
     return response
 
 
 def snapshot() -> dict:
     routes = {}
-    for key, (count, failures, client_err, total_ms, max_ms) in sorted(
+    for key, (count, failures, client_err, ok, total_ms, max_ms) in sorted(
         _stats.items()
     ):
         routes[key] = {
             "requests": int(count),
+            "successes": int(ok),
             "failures": int(failures),
             "client_errors": int(client_err),
             "avg_ms": round(total_ms / count, 2) if count else 0,

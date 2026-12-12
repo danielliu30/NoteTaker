@@ -25,6 +25,7 @@
   .bar { height:8px; border-radius:4px; background:var(--accent);
          min-width:2px; display:inline-block; vertical-align:middle; }
   .bar.err { background:var(--danger); }
+  .bar.ok { background:#34d399; }
   .num { font-family:ui-monospace,Consolas,monospace; }
   .f0 { color:var(--dim); }
   .f5 { color:var(--danger); font-weight:600; }
@@ -48,8 +49,8 @@
   <div class="totals" id="totals"></div>
   <table>
     <thead><tr>
-      <th>route</th><th>requests</th><th>5xx</th><th>4xx</th>
-      <th>avg ms</th><th>max ms</th><th></th>
+      <th>route</th><th>ok</th><th>5xx</th><th>4xx</th>
+      <th>avg ms</th><th>max ms</th><th>success vs error</th>
     </tr></thead>
     <tbody id="rows"><tr><td colspan="7" class="empty">loading…</td></tr></tbody>
   </table>
@@ -63,23 +64,25 @@ async function tick() {
     document.getElementById('uptime').textContent = 'uptime ' + m.uptime_s + 's';
     document.getElementById('updated').textContent = 'updated ' + new Date().toLocaleTimeString();
     const routes = Object.entries(m.routes || {}).sort((a,b) => b[1].requests - a[1].requests);
-    const T = routes.reduce((a,[,s]) => ({req:a.req+s.requests, f5:a.f5+s.failures, f4:a.f4+s.client_errors}), {req:0,f5:0,f4:0});
-    const maxReq = Math.max(1, ...routes.map(([,s]) => s.requests));
+    const T = routes.reduce((a,[,s]) => ({req:a.req+s.requests, ok:a.ok+s.successes, f5:a.f5+s.failures, f4:a.f4+s.client_errors}), {req:0,ok:0,f5:0,f4:0});
+    const maxN = Math.max(1, ...routes.map(([,s]) => Math.max(s.successes, s.failures + s.client_errors)));
     document.getElementById('totals').innerHTML = [
-      ['requests', T.req], ['server errors (5xx)', T.f5], ['client errors (4xx)', T.f4],
-      ['routes', routes.length],
+      ['requests', T.req], ['successes', T.ok], ['server errors (5xx)', T.f5],
+      ['client errors (4xx)', T.f4], ['routes', routes.length],
     ].map(([l,v]) => `<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
-    document.getElementById('rows').innerHTML = routes.length ? routes.map(([k,s]) => `
+    document.getElementById('rows').innerHTML = routes.length ? routes.map(([k,s]) => {
+      const errs = s.failures + s.client_errors;
+      return `
       <tr>
         <td class="route">${esc(k)}</td>
-        <td class="num">${s.requests}</td>
+        <td class="num"><span class="bar ok" style="width:${(s.successes/maxN*100).toFixed(1)}%"></span> ${s.successes}</td>
         <td class="num ${s.failures ? 'f5' : 'f0'}">${s.failures}</td>
         <td class="num ${s.client_errors ? 'f4' : 'f0'}">${s.client_errors}</td>
         <td class="num">${s.avg_ms}</td>
         <td class="num">${s.max_ms}</td>
-        <td style="width:30%"><span class="bar" style="width:${(s.requests/maxReq*100).toFixed(1)}%"></span>
-            <span class="bar err" style="width:${(s.failures/maxReq*100).toFixed(1)}%"></span></td>
-      </tr>`).join('') : '<tr><td colspan="7" class="empty">no requests yet</td></tr>';
+        <td style="width:30%"><span class="bar err" style="width:${(errs/maxN*100).toFixed(1)}%"></span></td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="7" class="empty">no requests yet</td></tr>';
   } catch (e) {
     document.getElementById('rows').innerHTML = `<tr><td colspan="7" class="empty">metrics unavailable</td></tr>`;
   }
