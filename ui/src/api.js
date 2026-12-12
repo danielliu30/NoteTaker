@@ -7,7 +7,9 @@ const store = {
   api: import.meta.env.VITE_API_URL || "http://localhost:8000",
   get team() { return localStorage.getItem("bt_team") || "eng"; },
   set team(v) { localStorage.setItem("bt_team", v); },
-  get author() { return localStorage.getItem("bt_author") || ""; },
+  // Defaults to the seeded demo admin so the UI works on first load
+  // with zero setup; change Member + Apply to switch identity.
+  get author() { return localStorage.getItem("bt_author") || "alice"; },
   set author(v) { localStorage.setItem("bt_author", v); },
 };
 

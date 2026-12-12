@@ -28,6 +28,7 @@ export default function App() {
   }, []);
 
   const refreshNotes = useCallback(async () => {
+    if (!api.store.author) { setNotes([]); setTotal(0); return; }
     try {
       const { items, total: t } = await api.listNotes(query, { limit: PAGE, offset: 0 });
       setNotes(items);
@@ -50,6 +51,7 @@ export default function App() {
   }, [query, notes.length, notify]);
 
   const refreshMembers = useCallback(async () => {
+    if (!api.store.author) { setMembers([]); return; }
     try {
       setMembers(await api.listMembers());
     } catch {
@@ -70,8 +72,9 @@ export default function App() {
   }, [notify]);
 
   const applyIdentity = useCallback(() => {
-    api.store.team = team;
-    api.store.author = author;
+    if (!author.trim()) { notify("Member is required — that's your login", true); return; }
+    api.store.team = team.trim() || "eng";
+    api.store.author = author.trim();
     setNote(null);
     refreshNotes();
     refreshMembers();
@@ -213,7 +216,11 @@ export default function App() {
           ) : (
             <div className="empty-state">
               <div className="big">✦</div>
-              <div>Select a note, or create a new one.</div>
+              <div>
+                {!author
+                  ? "Set Team + Member above and hit Apply — Member is your login."
+                  : "Select a note, or create a new one."}
+              </div>
             </div>
           )}
         </main>
