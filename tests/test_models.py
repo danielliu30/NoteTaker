@@ -27,3 +27,12 @@ def test_chunk_write_rejects_zero_version():
 def test_title_update_requires_version():
     with pytest.raises(ValidationError):
         TitleUpdate(title="t")
+
+
+def test_title_is_stripped_and_blank_rejected():
+    n = NoteCreate(title="  hello  ")
+    assert n.title == "hello"
+    with pytest.raises(ValidationError):
+        NoteCreate(title="   ")
+    with pytest.raises(ValidationError):
+        TitleUpdate(title=" \t ", expected_version=1)

@@ -1,15 +1,21 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+
+# Titles are stripped and must be non-empty after stripping — "   " used
+# to pass min_length=1 and produce blank notes.
+TitleStr = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
 
 
 class NoteCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    title: TitleStr
     content: str = ""
 
 
 class TitleUpdate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    title: TitleStr
     expected_version: int = Field(ge=1)
 
 
