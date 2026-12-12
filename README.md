@@ -24,9 +24,12 @@ after that it's seconds). Then:
 - **API docs (try it in browser)** → http://localhost:8000/docs
 - **Web UI** → http://localhost:8080
 
-To try the UI: set **Team** = `eng`, **Member** = `alice`, hit **Apply**.
-`alice` is a seeded admin (see `docker-compose.yml` for the
-`BLUESATAQ_ADMINS` setting — change it to seed your own).
+To try the UI: just open it — it defaults to **Team** `eng`,
+**Member** `alice` and works immediately. `alice` is a seeded admin
+(see `docker-compose.yml` for the `BLUESATAQ_ADMINS` setting — change
+it to seed your own). To test other roles, switch **Member** to `bob`
+(editor) or `carol` (viewer) — add them first via the Members panel or
+`PUT /teams/eng/members/{name}` as admin.
 
 Your data lives in a Docker volume called `notes-data`, so it survives
 `docker compose down`. To wipe everything:
