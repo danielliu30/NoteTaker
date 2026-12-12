@@ -57,6 +57,13 @@ def test_metrics_route_templates_not_ids(client):
     assert not any(n["id"] in k for k in snap["routes"])
 
 
+def test_metrics_dashboard_served(client):
+    r = client.get("/metrics/ui")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert "/metrics" in r.text  # page fetches the JSON endpoint
+
+
 def test_health_reports_component_status(client):
     r = client.get("/health")
     assert r.status_code == 200

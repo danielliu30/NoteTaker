@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="http-equiv="refresh" content="30">
+<title>bluestaq — metrics</title>
+<style>
+  :root { --bg:#0a0f1e; --panel:#111a2e; --border:#1e2b47; --text:#dbe6f5;
+          --dim:#7d8db0; --accent:#22d3ee; --danger:#fb7185; --warn:#fbbf24; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+  header { padding:16px 24px; border-bottom:1px solid var(--border);
+           display:flex; gap:24px; align-items:baseline; }
+  h1 { font-size:16px; margin:0; color:var(--accent); }
+  .meta { color:var(--dim); font-size:12px; }
+  main { padding:20px 24px; }
+  table { width:100%; border-collapse:collapse; background:var(--panel);
+          border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  th,td { padding:8px 12px; text-align:left; font-size:12px;
+          border-bottom:1px solid var(--border); }
+  th { color:var(--dim); text-transform:uppercase; letter-spacing:.05em;
+       font-size:10px; }
+  td.route { font-family:ui-monospace,Consolas,monospace; }
+  .bar { height:8px; border-radius:4px; background:var(--accent);
+         min-width:2px; display:inline-block; vertical-align:middle; }
+  .bar.err { background:var(--danger); }
+  .num { font-family:ui-monospace,Consolas,monospace; }
+  .f0 { color:var(--dim); }
+  .f5 { color:var(--danger); font-weight:600; }
+  .f4 { color:var(--warn); }
+  .totals { display:flex; gap:16px; margin-bottom:16px; flex-wrap:wrap; }
+  .card { background:var(--panel); border:1px solid var(--border);
+          border-radius:10px; padding:10px 16px; min-width:120px; }
+  .card .v { font-size:20px; font-weight:700; color:var(--accent);
+             font-family:ui-monospace,Consolas,monospace; }
+  .card .l { color:var(--dim); font-size:11px; text-transform:uppercase; }
+  .empty { color:var(--dim); padding:40px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>bluestaq metrics</h1>
+  <span class="meta" id="uptime"></span>
+  <span class="meta" id="updated"></span>
+</header>
+<main>
+  <div class="totals" id="totals"></div>
+  <table>
+    <thead><tr>
+      <th>route</th><th>requests</th><th>5xx</th><th>4xx</th>
+      <th>avg ms</th><th>max ms</th><th></th>
+    </tr></thead>
+    <tbody id="rows"><tr><td colspan="7" class="empty">loading…</td></tr></tbody>
+  </table>
+</main>
+<script>
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function tick() {
+  try {
+    const r = await fetch('/metrics');
+    const m = await r.json();
+    document.getElementById('uptime').textContent = 'uptime ' + m.uptime_s + 's';
+    document.getElementById('updated').textContent = 'updated ' + new Date().toLocaleTimeString();
+    const routes = Object.entries(m.routes || {}).sort((a,b) => b[1].requests - a[1].requests);
+    const T = routes.reduce((a,[,s]) => ({req:a.req+s.requests, f5:a.f5+s.failures, f4:a.f4+s.client_errors}), {req:0,f5:0,f4:0});
+    const maxReq = Math.max(1, ...routes.map(([,s]) => s.requests));
+    document.getElementById('totals').innerHTML = [
+      ['requests', T.req], ['server errors (5xx)', T.f5], ['client errors (4xx)', T.f4],
+      ['routes', routes.length],
+    ].map(([l,v]) => `<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+    document.getElementById('rows').innerHTML = routes.length ? routes.map(([k,s]) => `
+      <tr>
+        <td class="route">${esc(k)}</td>
+        <td class="num">${s.requests}</td>
+        <td class="num ${s.failures ? 'f5' : 'f0'}">${s.failures}</td>
+        <td class="num ${s.client_errors ? 'f4' : 'f0'}">${s.client_errors}</td>
+        <td class="num">${s.avg_ms}</td>
+        <td class="num">${s.max_ms}</td>
+        <td style="width:30%"><span class="bar" style="width:${(s.requests/maxReq*100).toFixed(1)}%"></span>
+            <span class="bar err" style="width:${(s.failures/maxReq*100).toFixed(1)}%"></span></td>
+      </tr>`).join('') : '<tr><td colspan="7" class="empty">no requests yet</td></tr>';
+  } catch (e) {
+    document.getElementById('rows').innerHTML = `<tr><td colspan="7" class="empty">metrics unavailable</td></tr>`;
+  }
+}
+tick();
+setInterval(tick, 5000);
+</script>
+</body>
+</html>

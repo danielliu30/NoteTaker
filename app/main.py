@@ -3,6 +3,7 @@ import hashlib
 import os
 import sqlite3
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import (
     Depends,
@@ -16,7 +17,7 @@ from fastapi import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from app import auth, db, metrics, notes, queue, ratelimit, store
 from app.models import (
@@ -295,6 +296,15 @@ def health():
 @app.get("/metrics")
 def metrics_snapshot():
     return metrics.snapshot()
+
+
+@app.get("/metrics/ui", response_class=HTMLResponse)
+def metrics_ui():
+    # Self-contained dashboard (no deps) — fetches /metrics and draws
+    # per-route bar graphs. JSON stays at /metrics for programmatic use.
+    return HTMLResponse(
+        (Path(__file__).parent / "metrics.html").read_text(encoding="utf-8")
+    )
 
 
 def _idem_key(request: Request, *payload_parts) -> str:

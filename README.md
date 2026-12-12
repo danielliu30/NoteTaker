@@ -126,7 +126,7 @@ your member id (e.g. `alice`) to try endpoints in the browser.
 | Undo | `POST /notes/{id}/revert` `{target_version, expected_version}` |
 | Delete | `DELETE /notes/{id}?version=N` (or `If-Match` header) → `204` |
 | Members | `PUT/GET/DELETE /members/{member}` (admin only) |
-| Ops | `GET /health` (component checks), `GET /metrics` (per-route counts/latency) |
+| Ops | `GET /health` (component checks), `GET /metrics` (JSON stats), `GET /metrics/ui` (graph dashboard) |
 
 **Quick curl tour** (against `docker compose up`, base `:8000`; every
 `/teams/*` call needs `-H "X-Author-Id: alice"`):
