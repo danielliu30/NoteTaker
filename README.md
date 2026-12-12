@@ -6,7 +6,8 @@ should never silently lose each other's work, and nothing should ever
 serve half-written or corrupted content.
 
 There's also an optional web UI (`ui/`, React) for poking at it in a
-browser — the API works fine without it.
+browser — the API works fine without it. See `docs/DESIGN.md` for how
+the pieces fit together and what happens on each request path.
 
 ## Quick start (Docker — recommended)
 
