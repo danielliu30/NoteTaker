@@ -20,7 +20,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, { json, body, headers } = {}) {
+async function request(method, path, { json, body, headers, full } = {}) {
   const h = { "X-Author-Id": store.author, ...(headers || {}) };
   let payload = body;
   if (json !== undefined) {
@@ -28,17 +28,24 @@ async function request(method, path, { json, body, headers } = {}) {
     payload = JSON.stringify(json);
   }
   const resp = await fetch(`${store.api}${path}`, { method, headers: h, body: payload });
-  if (resp.status === 204) return null;
+  if (resp.status === 204) return full ? { data: null, headers: resp.headers } : null;
   const data = await resp.json().catch(() => null);
   if (!resp.ok) throw new ApiError(resp.status, data);
-  return data;
+  return full ? { data, headers: resp.headers } : data;
 }
 
 const team = () => `/teams/${store.team}`;
 
 export const api = {
   store,
-  listNotes: (q = "") => request("GET", `${team()}/notes${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  listNotes: async (q = "", { limit = 50, offset = 0 } = {}) => {
+    const params = new URLSearchParams({ limit, offset });
+    if (q) params.set("q", q);
+    const { data, headers } = await request(
+      "GET", `${team()}/notes?${params}`, { full: true }
+    );
+    return { items: data, total: Number(headers.get("x-total-count") ?? data.length) };
+  },
   getNote: (id) => request("GET", `${team()}/notes/${id}`),
   createNote: (title) => request("POST", `${team()}/notes`, { json: { title } }),
   uploadNote: (file) => {
@@ -54,6 +61,8 @@ export const api = {
   renameNote: (id, title, expectedVersion) =>
     request("PATCH", `${team()}/notes/${id}`, { json: { title, expected_version: expectedVersion } }),
   versions: (id) => request("GET", `${team()}/notes/${id}/versions`),
+  versionContent: (id, v) =>
+    request("GET", `${team()}/notes/${id}/versions/${v}/content`),
   revert: (id, targetVersion, expectedVersion) =>
     request("POST", `${team()}/notes/${id}/revert`, {
       json: { target_version: targetVersion, expected_version: expectedVersion },

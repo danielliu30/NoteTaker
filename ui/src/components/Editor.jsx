@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export default function Editor({ note, versions, conflict, onConflictReload, onSave, onRename, onRevert, onDelete }) {
+export default function Editor({ note, versions, conflict, onConflictReload, onSave, onRename, onRevert, onPreview, onDelete }) {
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content ?? "");
   const [revertTarget, setRevertTarget] = useState("");
@@ -55,6 +55,9 @@ export default function Editor({ note, versions, conflict, onConflictReload, onS
         </select>
         <button disabled={versions.length < 2} onClick={() => onRevert(Number(revertTarget))}>
           Revert
+        </button>
+        <button disabled={versions.length < 1} onClick={() => onPreview(Number(revertTarget))}>
+          Preview
         </button>
         <span className="spacer" />
         <button className="danger" onClick={onDelete}>Delete</button>

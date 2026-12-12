@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-export default function Sidebar({ notes, query, setQuery, currentId, onOpen, onNew, onUpload }) {
+export default function Sidebar({ notes, total, query, setQuery, currentId, onOpen, onNew, onUpload, onLoadMore, loadingMore }) {
   const fileRef = useRef(null);
 
   return (
@@ -26,6 +26,11 @@ export default function Sidebar({ notes, query, setQuery, currentId, onOpen, onN
           </li>
         ))}
       </ul>
+      {notes.length < total && (
+        <button className="ghost load-more" onClick={onLoadMore} disabled={loadingMore}>
+          {loadingMore ? "Loading…" : `Load more (${notes.length} of ${total})`}
+        </button>
+      )}
       <div className="search-row">
         <button className="ghost" style={{ flex: 1 }} onClick={() => fileRef.current.click()}>
           ⭱ Upload file…

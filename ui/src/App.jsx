@@ -9,6 +9,10 @@ export default function App() {
   const [team, setTeam] = useState(api.store.team);
   const [author, setAuthor] = useState(api.store.author);
   const [notes, setNotes] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [preview, setPreview] = useState(null); // {requested_version, version, content}
+  const PAGE = 50;
   const [query, setQuery] = useState("");
   const [note, setNote] = useState(null); // full note incl. content
   const [versions, setVersions] = useState([]);
@@ -25,11 +29,25 @@ export default function App() {
 
   const refreshNotes = useCallback(async () => {
     try {
-      setNotes(await api.listNotes(query));
+      const { items, total: t } = await api.listNotes(query, { limit: PAGE, offset: 0 });
+      setNotes(items);
+      setTotal(t);
     } catch (e) {
       notify(e.message, true);
     }
-  }, [query, notify]);
+  }, [query, notify]); // eslint-disable-line
+
+  const loadMore = useCallback(async () => {
+    setLoadingMore(true);
+    try {
+      const { items } = await api.listNotes(query, { limit: PAGE, offset: notes.length });
+      setNotes((prev) => [...prev, ...items]);
+    } catch (e) {
+      notify(e.message, true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [query, notes.length, notify]);
 
   const refreshMembers = useCallback(async () => {
     try {
@@ -105,6 +123,21 @@ export default function App() {
         notify(`Renamed to "${title}"`);
       } catch (e) { handleError(e); }
     },
+    previewVersion: async (v) => {
+      try {
+        setPreview(await api.versionContent(note.id, v));
+      } catch (e) { handleError(e); }
+    },
+    confirmPreviewRevert: async () => {
+      const target = preview.requested_version;
+      setPreview(null);
+      try {
+        await api.revert(note.id, target, note.version);
+        await openNote(note.id);
+        await refreshNotes();
+        notify(`Reverted to v${target}`);
+      } catch (e) { handleError(e); }
+    },
     revert: async (target) => {
       try {
         await api.revert(note.id, target, note.version);
@@ -155,11 +188,13 @@ export default function App() {
       />
       <div className="workspace">
         <Sidebar
-          notes={notes} query={query} setQuery={setQuery}
+          notes={notes} total={total} query={query} setQuery={setQuery}
           currentId={note?.id}
           onOpen={openNote}
           onNew={actions.newNote}
           onUpload={actions.upload}
+          onLoadMore={loadMore}
+          loadingMore={loadingMore}
         />
         <main className="main">
           {note ? (
@@ -172,6 +207,7 @@ export default function App() {
               onSave={actions.save}
               onRename={actions.rename}
               onRevert={actions.revert}
+              onPreview={actions.previewVersion}
               onDelete={actions.remove}
             />
           ) : (
@@ -183,6 +219,28 @@ export default function App() {
         </main>
         <SidePanel members={members} me={author} onMemberAdd={memberActions.add} onMemberRemove={memberActions.remove} />
       </div>
+      {preview && (
+        <div className="modal-overlay" onClick={() => setPreview(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <span>
+                v{preview.requested_version}
+                {preview.version !== preview.requested_version &&
+                  ` (content from v${preview.version})`}
+                {" · "}{preview.size_bytes}B
+              </span>
+              <button className="ghost" onClick={() => setPreview(null)}>✕</button>
+            </div>
+            <pre className="modal-body">{preview.content || "(empty)"}</pre>
+            <div className="modal-actions">
+              <button className="ghost" onClick={() => setPreview(null)}>Close</button>
+              <button className="primary" onClick={actions.confirmPreviewRevert}>
+                Revert to this version
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {toast && (
         <div className={`toast ${toast.err ? "err" : ""}`}>
           {toast.msg}
