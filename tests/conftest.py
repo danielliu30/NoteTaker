@@ -18,6 +18,8 @@ def client(tmp_path, monkeypatch):
     # Keep the background worker asleep; tests drive process_pending()
     # manually so retries are deterministic.
     monkeypatch.setenv("BLUESATAQ_WORKER_INTERVAL", "3600")
+    # Rate limit off by default — test_ratelimit.py enables it explicitly.
+    monkeypatch.setenv("BLUESATAQ_RATE_LIMIT", "0")
     with TestClient(app) as c:
         # Seed memberships: alice admin on eng+design, bob editor on eng.
         conn = db.get_connection()

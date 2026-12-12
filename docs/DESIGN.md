@@ -18,6 +18,7 @@ the README has the 30-second version.
 | Cache | `app/cache.py` | small in-memory cache of recently read blobs |
 | Retry queue | `app/queue.py` | saves failed writes to disk for later |
 | Queue worker | `app/worker.py` | replays queued writes in the background |
+| Rate limit | `app/ratelimit.py` | fixed-window per team+member (IP fallback); `429` + `Retry-After` |
 | Transcription | `app/transcription.py` | interface for voice notes (stub for now) |
 | Web UI | `ui/` | optional React frontend |
 

@@ -18,7 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from app import auth, db, notes, queue, store
+from app import auth, db, notes, queue, ratelimit, store
 from app.models import (
     ChunkWrite,
     MemberResponse,
@@ -70,6 +70,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Added last so it runs outermost — reject floods before any routing.
+app.middleware("http")(ratelimit.rate_limit_middleware)
 
 
 @app.exception_handler(notes.NoteNotFound)

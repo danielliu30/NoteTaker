@@ -139,7 +139,8 @@ bytes with `?raw=1`.
 **Errors you'll see:** `400` bad input · `401` missing `X-Author-Id` ·
 `403` not a member / not allowed · `404` no such note · `409` version
 conflict · `413` note too big · `415` wrong content type · `416` bad
-range · `422` body didn't match the schema.
+range · `422` body didn't match the schema · `429` rate limited
+(retry after `Retry-After` seconds).
 
 ## The 3 design choices that mattered most
 
@@ -254,6 +255,7 @@ All env vars are optional:
 | `BLUESATAQ_ADMINS` | seed admins, e.g. `"eng:alice,design:bob"` |
 | `BLUESATAQ_MAX_NOTE_BYTES` | note size cap (default: RAM/8, clamped) |
 | `BLUESATAQ_WORKER_INTERVAL` | retry-queue poll seconds (default `0.5`) |
+| `BLUESATAQ_RATE_LIMIT` | requests/min per client (default `300`, `0` = off) |
 | `BLUESATAQ_TRANSCRIPTION` | `manual` (default) or `tts` (stub) |
 | `BLUESATAQ_BLOB_BACKEND` | `fs` (default) or `s3` (experimental) |
 | `BLUESATAQ_S3_ENDPOINT` / `BLUESATAQ_S3_BUCKET` / `BLUESATAQ_S3_SECURE` | S3 backend connection (only with `s3`) |
@@ -272,5 +274,8 @@ All env vars are optional:
 - **Old blob versions pile up** — there's no garbage collector yet.
 - **Voice notes aren't real** — there's a `TranscriptionProvider`
   interface with a stub, but nothing actually transcribes audio.
+- **Rate limit is per-process** — with multiple workers the effective
+  cap is `limit × workers`; fine on one node, needs a shared store
+  (Redis) for real multi-machine limiting.
 - CORS is wide open so the UI can call the API — demo-only, don't ship
   that to production.
