@@ -135,3 +135,26 @@ def test_chunked_write_requires_current_version(client):
     _put(client, n["id"], 1, 3, "d")
     resp = _put(client, n["id"], 1, 4, "e")  # stale
     assert resp.status_code == 409
+
+
+def test_malformed_range_header_416(client):
+    n = _create(client, content="hello world")
+    for bad in ("bytes=abc-def", "bytes=5-3", "bytes=99-100", "bytes=-0"):
+        resp = client.get(
+            f"/teams/eng/notes/{n['id']}",
+            headers={**AUTHOR, "Range": bad},
+        )
+        assert resp.status_code == 416, bad
+        assert resp.headers["content-range"] == "bytes */11"
+
+
+def test_non_bytes_range_unit_ignored(client):
+    # RFC 7233: servers may ignore range units they don't understand —
+    # a non-bytes unit falls through to the full-content response.
+    n = _create(client, content="hello world")
+    resp = client.get(
+        f"/teams/eng/notes/{n['id']}",
+        headers={**AUTHOR, "Range": "items=0-4"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["content"] == "hello world"

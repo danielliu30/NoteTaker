@@ -107,6 +107,17 @@ def too_large_handler(request: Request, exc: notes.PayloadTooLarge):
     return JSONResponse(status_code=413, content={"detail": str(exc)})
 
 
+@app.exception_handler(notes.BadRange)
+def bad_range_handler(request: Request, exc: notes.BadRange):
+    # 416 with the RFC-required Content-Range: bytes */<size> so clients
+    # know the representation's total length.
+    return JSONResponse(
+        status_code=416,
+        content={"detail": str(exc)},
+        headers={"Content-Range": f"bytes */{exc.size}"},
+    )
+
+
 @app.exception_handler(notes.VersionNotFound)
 def version_not_found_handler(request: Request, exc: notes.VersionNotFound):
     return JSONResponse(status_code=400, content={"detail": str(exc)})

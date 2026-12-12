@@ -30,6 +30,12 @@ class VersionNotFound(Exception):
     pass
 
 
+class BadRange(Exception):
+    def __init__(self, size: int, detail: str):
+        self.size = size
+        super().__init__(detail)
+
+
 # Serializes read-modify-write sequences in this process so two writers can't
 # interleave blob writes for the same note. The CAS UPDATE below is still the
 # real guard — this lock just keeps the common single-process case clean and
@@ -328,28 +334,30 @@ def delete_note(conn, team_id: str, note_id: str, expected_version: int) -> None
 
 
 def parse_range_header(value: str | None, size: int):
-    # Minimal "bytes=start-end" / "bytes=start-" support. Returns
-    # (start, end_exclusive) or None if absent/malformed. Only the first
-    # range of a multi-range request is honored (MVP).
+    # Minimal "bytes=start-end" / "bytes=start-" / "bytes=-N" support.
+    # Returns (start, end_exclusive), None if the header is absent or uses
+    # a non-bytes unit (server may ignore those per RFC 7233), and raises
+    # BadRange for malformed or unsatisfiable byte ranges — serving the
+    # full body instead would be silently wrong.
     if not value or not value.startswith("bytes="):
         return None
     spec = value[6:].split(",", 1)[0].strip()
     if "-" not in spec:
-        return None
+        raise BadRange(size, "malformed Range header")
     start_s, _, end_s = spec.partition("-")
     try:
         if not start_s:
             # Suffix form "bytes=-N" (RFC 7233): the LAST N bytes.
             n = int(end_s)
             if n <= 0:
-                return None
+                raise ValueError
             return max(0, size - n), size
         start = int(start_s)
         end = int(end_s) + 1 if end_s else size
     except ValueError:
-        return None
+        raise BadRange(size, "malformed Range header")
     if start >= size or end <= start:
-        return None
+        raise BadRange(size, "range not satisfiable")
     return start, min(end, size)
 
 

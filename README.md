@@ -151,7 +151,7 @@ read for UTF-8 text.
 
 `404` not found / wrong team · `409` version conflict (`current_version` in
 body) · `400` bad offset / missing delete version · `413` note exceeds the
-size limit · `422` validation · `401` missing `X-Author-Id` · `415`
+size limit · `416` malformed/unsatisfiable `Range` header · `422` validation · `401` missing `X-Author-Id` · `415`
 unsupported content type.
 
 ## Run
