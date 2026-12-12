@@ -148,8 +148,7 @@ way to guarantee two editors never silently overwrite each other — no
 locks to leak, no deadlocks, and it works across multiple server
 processes. *Trade-off:* clients have to handle conflicts (retry logic),
 and a "stale" edit is rejected rather than merged — we chose correctness
-over convenience. *With more time:* real merge/diff support, or
-operational transforms if notes became collaborative documents.
+over convenience.
 
 **2. Note text lives in files, not the database.**
 SQLite only stores the metadata row (title, author, version, pointer to
@@ -158,9 +157,7 @@ per version, zstd-compressed. *Why:* it matches how the problem was
 described ("a row can't hold the blob"), keeps the DB tiny and fast, and
 immutable version folders make undo and safe reads nearly free. *Trade-off:*
 two storage systems to keep consistent, and everything is node-local — no
-horizontal scaling. *With more time:* real object storage (S3) behind the
-same `blob_ref` interface, or content-defined chunking to dedupe
-near-identical versions.
+horizontal scaling.
 
 **3. Failed writes go to a file-based retry queue, not just an error.**
 If the DB or disk hiccups during a write, the request is saved as files
@@ -170,9 +167,29 @@ should be reliable — a transient failure shouldn't lose what someone
 just typed. Files were chosen over a real queue (Redis etc.) so it works
 with zero extra infrastructure and survives crashes. *Trade-off:* replay
 is at-least-once and in-process — a permanently broken request eventually
-lands in `dead/` for a human to look at. *With more time:* a real queue
-(Redis/SQS) with consumer groups, dead-letter alerting, and exactly-once
-semantics via idempotency keys everywhere.
+lands in `dead/` for a human to look at.
+
+## With more time
+
+The MVP proves the correctness model. Productionizing it would add:
+
+- **Real auth** — replace the `X-Author-Id` stub with token/OAuth
+  verification, per-user permissions, and audit logging
+- **Distributed everything** — Postgres instead of SQLite, S3/blob
+  storage instead of local files, Redis/SQS instead of the file queue —
+  so multiple machines can serve the same notes
+- **Exactly-once queue semantics** — consumer groups, dead-letter
+  alerting, and idempotency keys on every mutating endpoint
+- **Full-text search** — SQLite FTS5 or Elasticsearch instead of title
+  substring matching
+- **Blob garbage collection** — sweep superseded versions, retention
+  policies
+- **Collaboration features** — real-time co-editing (the version model
+  would need operational transforms or CRDTs), comments, sharing links
+- **Voice capture** — a real transcription provider behind the existing
+  `TranscriptionProvider` interface (meeting bots for Meet/Zoom)
+- **Operations** — metrics, tracing, rate limiting, backups, CI/CD,
+  staging environment
 
 ## If the database hiccups
 
