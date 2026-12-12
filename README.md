@@ -9,7 +9,17 @@ There's also an optional web UI (`ui/`, React) for poking at it in a
 browser — the API works fine without it. See `docs/DESIGN.md` for how
 the pieces fit together and what happens on each request path.
 
-## Quick start (Docker — recommended)
+**Contents:** [Quick start](#quick-start-docker-recommended) ·
+[How it works](#how-it-works-in-plain-terms) ·
+[API cheat sheet](#api-cheat-sheet) ·
+[Design choices](#the-3-design-choices-that-mattered-most) ·
+[With more time](#with-more-time) ·
+[Tests](#running-the-tests) ·
+[Web UI](#web-ui) ·
+[Config](#configuration) ·
+[Limitations](#honest-limitations)
+
+## Quick start: Docker (recommended)
 
 You need Docker Desktop installed and running. That's it.
 
@@ -252,7 +262,7 @@ deduping, reverts, chunked writes across the 64 KiB boundary, permission
 denials, oversized notes, bad ranges, and — in `test_multiprocess.py` —
 three real server processes fighting over the same note.
 
-## Web UI (`ui/`)
+## Web UI
 
 Optional React + Vite app, Bluestaq-themed. Not served by the API.
 

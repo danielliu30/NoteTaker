@@ -3,6 +3,18 @@
 How the pieces fit together and what happens on each path. Plain language;
 the README has the 30-second version.
 
+**Contents:** [Components](#the-components) ·
+[Data layout](#where-data-lives) ·
+[Flows](#flow-create-a-note):
+[create](#flow-create-a-note), [read](#flow-read-a-note),
+[edit](#flow-edit-content), [rename](#flow-rename-and-metadata-edit),
+[revert](#flow-revert-undo), [delete](#flow-delete),
+[retry queue](#flow-failed-write-goes-to-retry-queue),
+[members](#flow-members), [upload](#flow-file-upload) ·
+[Input rules](#input-rules-what-gets-rejected) ·
+[Cross-cutting](#cross-cutting-things-that-touch-every-request) ·
+[Not handled yet](#whats-deliberately-not-handled-yet)
+
 ## The components
 
 | Piece | File | Job |
@@ -128,7 +140,7 @@ note shorter — positional writes can't shrink trailing bytes).
   unreferenced `v{n}` folder may exist, but `/versions` only lists
   versions the database actually committed, so it can't be reverted to.
 
-## Flow: rename / metadata edit
+## Flow: rename and metadata edit
 
 Same version-check pattern as content edits, but no new blob is written —
 the row's blob pointer stays put and only the version counter bumps.
@@ -166,7 +178,7 @@ bytes). The UI's Preview button uses this.
 - A team can never lose its last admin (member changes run check+write in
   one atomic transaction).
 
-## Flow: failed write → retry queue
+## Flow: failed write goes to retry queue
 
 1. A mutating request hits an infrastructure error (DB locked too long,
    disk error) → instead of a plain `500`, the request (method, path,
