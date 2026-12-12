@@ -63,6 +63,34 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="bluestaq notes", lifespan=lifespan)
 
+
+def _custom_openapi():
+    # Declare X-Author-Id as an apiKey security scheme so /docs shows an
+    # "Authorize" button that injects the header into Try-it-out requests.
+    # Applied only to /teams/* ops — /health and /metrics are public.
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+
+    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    schema.setdefault("components", {}).setdefault(
+        "securitySchemes", {}
+    )["AuthorId"] = {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Author-Id",
+    }
+    for path, ops in schema["paths"].items():
+        if path.startswith("/teams/"):
+            for op in ops.values():
+                if isinstance(op, dict):
+                    op["security"] = [{"AuthorId": []}]
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _custom_openapi
+
 # The optional static UI (static/) is opened as plain files and calls this
 # API cross-origin, so CORS must be open. This is a dev/demo service.
 app.add_middleware(
