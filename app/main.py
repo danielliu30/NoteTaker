@@ -28,6 +28,7 @@ from app.models import (
     NoteResponse,
     RevertRequest,
     TitleUpdate,
+    VersionContentResponse,
     VersionsResponse,
 )
 
@@ -288,8 +289,17 @@ def list_notes(
     author: str = Depends(require_perm("read")),
     author_id: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
 ):
-    return notes.list_notes(conn, team_id, author_id, q)
+    rows, total = notes.list_notes(
+        conn, team_id, author_id, q, limit=limit, offset=offset
+    )
+    # Total lets clients paginate without a second request; the list
+    # body stays a plain array for backward compatibility.
+    return JSONResponse(
+        content=rows, headers={"X-Total-Count": str(total)}
+    )
 
 
 def _chunk_response(data: bytes, meta: dict, start: int, end: int) -> Response:
@@ -475,6 +485,22 @@ def note_versions(
         ],
         "current_version": row["version"],
     }
+
+
+@app.get(
+    "/teams/{team_id}/notes/{note_id}/versions/{version}/content",
+    response_model=VersionContentResponse,
+)
+def note_version_content(
+    team_id: str,
+    note_id: str,
+    version: int,
+    conn: sqlite3.Connection = Depends(get_db),
+    author: str = Depends(require_perm("read")),
+):
+    # Read-only preview of a past version — "what did v3 actually say?"
+    # before deciding to revert to it.
+    return notes.get_version_content(conn, team_id, note_id, version)
 
 
 @app.post(

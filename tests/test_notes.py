@@ -97,6 +97,36 @@ def test_list_notes_filters(client):
     assert resp.json() == []
 
 
+def test_list_notes_pagination(client):
+    for i in range(5):
+        _create(client, title=f"n{i}")
+    r1 = client.get("/teams/eng/notes?limit=2&offset=0", headers=AUTHOR)
+    assert len(r1.json()) == 2
+    assert r1.headers["X-Total-Count"] == "5"
+    r2 = client.get("/teams/eng/notes?limit=2&offset=2", headers=AUTHOR)
+    assert len(r2.json()) == 2
+    # Pages don't overlap (ordered by updated_at DESC; all same-second
+    # timestamps still produce a stable row order via rowid tiebreak? —
+    # assert disjoint ids regardless of order).
+    assert {n["id"] for n in r1.json()} & {n["id"] for n in r2.json()} == set()
+    r3 = client.get("/teams/eng/notes?limit=2&offset=4", headers=AUTHOR)
+    assert len(r3.json()) == 1
+    assert r3.headers["X-Total-Count"] == "5"
+
+
+def test_list_notes_total_counts_filters(client):
+    _create(client, title="keep me")
+    _create(client, title="drop me")
+    resp = client.get("/teams/eng/notes?q=keep", headers=AUTHOR)
+    assert resp.headers["X-Total-Count"] == "1"
+
+
+def test_list_notes_pagination_bounds(client):
+    assert client.get("/teams/eng/notes?limit=0", headers=AUTHOR).status_code == 422
+    assert client.get("/teams/eng/notes?limit=1001", headers=AUTHOR).status_code == 422
+    assert client.get("/teams/eng/notes?offset=-1", headers=AUTHOR).status_code == 422
+
+
 def test_validation_error_shape_is_consistent(client):
     # Every error body uses {"detail": str}; FastAPI's default 422 puts an
     # array in detail — the handler normalizes it.

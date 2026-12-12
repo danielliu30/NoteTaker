@@ -161,20 +161,29 @@ def get_note(conn, team_id: str, note_id: str):
     return row_to_dict(row), data
 
 
-def list_notes(conn, team_id: str, author_id: str | None, q: str | None) -> list[dict]:
+def list_notes(conn, team_id: str, author_id: str | None, q: str | None,
+               limit: int | None = None, offset: int = 0
+               ) -> tuple[list[dict], int]:
     # Metadata only — never touches blob storage, so listing stays cheap
     # regardless of note size. instr() gives case-insensitive substring
-    # search without LIKE wildcard-escaping headaches.
-    sql = "SELECT * FROM notes WHERE team_id = ?"
+    # search without LIKE wildcard-escaping headaches. Returns
+    # (page, total) so callers can paginate.
+    where = "team_id = ?"
     params: list = [team_id]
     if author_id:
-        sql += " AND author_id = ?"
+        where += " AND author_id = ?"
         params.append(author_id)
     if q:
-        sql += " AND instr(lower(title), lower(?)) > 0"
+        where += " AND instr(lower(title), lower(?)) > 0"
         params.append(q)
-    sql += " ORDER BY updated_at DESC"
-    return [row_to_dict(r) for r in conn.execute(sql, params)]
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM notes WHERE {where}", params
+    ).fetchone()[0]
+    sql = f"SELECT * FROM notes WHERE {where} ORDER BY updated_at DESC"
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params += [limit, offset]
+    return [row_to_dict(r) for r in conn.execute(sql, params)], total
 
 
 def _cas_update(conn, team_id: str, note_id: str, expected_version: int,
@@ -280,6 +289,31 @@ def _resolve_content_version(note_id: str, target_version: int) -> int:
     if not candidates:
         raise VersionNotFound(f"no content at or before version {target_version}")
     return max(candidates)
+
+
+def get_version_content(conn, team_id: str, note_id: str,
+                        target_version: int) -> dict:
+    # Read-only preview of a historical version — same "state as of
+    # version N" resolution as revert (title-only bumps share a blob).
+    # Historical blobs are immutable, but a delete racing this read can
+    # still tear the chunk set; there's no per-version size on the row
+    # to verify against, so a mid-delete read may return partial content
+    # or FileNotFoundError -> 404. Acceptable for a preview.
+    row = get_row(conn, team_id, note_id)
+    if row is None:
+        raise NoteNotFound("note not found")
+    src_version = _resolve_content_version(note_id, target_version)
+    try:
+        data = store.read_blob_ref(store.blob_ref(note_id, src_version))
+    except FileNotFoundError:
+        raise NoteNotFound("note not found")
+    return {
+        "id": note_id,
+        "requested_version": target_version,
+        "version": src_version,  # content version actually served
+        "size_bytes": len(data),
+        "content": data.decode("utf-8", errors="replace"),
+    }
 
 
 def revert_note(conn, team_id: str, note_id: str, target_version: int,

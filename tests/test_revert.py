@@ -22,6 +22,51 @@ def _content(client, note_id):
     return client.get(f"/teams/eng/notes/{note_id}", headers=AUTHOR).json()
 
 
+def _version_content(client, note_id, version):
+    return client.get(
+        f"/teams/eng/notes/{note_id}/versions/{version}/content",
+        headers=AUTHOR,
+    )
+
+
+def test_version_content_previews_history(client):
+    n = _create(client, content="version one")
+    _put(client, n["id"], 1, 11, " two")  # v2
+    r1 = _version_content(client, n["id"], 1)
+    assert r1.status_code == 200
+    assert r1.json()["content"] == "version one"
+    assert r1.json()["version"] == 1
+    r2 = _version_content(client, n["id"], 2)
+    assert r2.json()["content"] == "version one two"
+    # Note itself is untouched by previewing.
+    assert _content(client, n["id"])["version"] == 2
+
+
+def test_version_content_resolves_metadata_only_versions(client):
+    # Title bumps share the blob — asking for that version returns the
+    # content version that actually holds the bytes.
+    n = _create(client, content="body")
+    client.patch(
+        f"/teams/eng/notes/{n['id']}",
+        json={"title": "renamed", "expected_version": 1},
+        headers=AUTHOR,
+    )
+    r = _version_content(client, n["id"], 2)
+    assert r.status_code == 200
+    assert r.json()["version"] == 1  # no v2 blob exists
+    assert r.json()["content"] == "body"
+
+
+def test_version_content_errors(client):
+    n = _create(client, content="x")
+    # v0 predates all content -> nothing to resolve -> 400.
+    assert _version_content(client, n["id"], 0).status_code == 400
+    assert _version_content(client, "nope", 1).status_code == 404
+    assert client.get(
+        "/teams/eng/notes/nope/versions/1/content"
+    ).status_code == 401
+
+
 def test_revert_restores_old_content_as_new_version(client):
     n = _create(client, content="version one")
     _put(client, n["id"], 1, 11, " two")   # v2: "version one two"

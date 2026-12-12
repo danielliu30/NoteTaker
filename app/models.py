@@ -79,3 +79,11 @@ class RevertRequest(BaseModel):
 class VersionsResponse(BaseModel):
     versions: list[int]
     current_version: int
+
+
+class VersionContentResponse(BaseModel):
+    id: str
+    requested_version: int
+    version: int  # content version actually served (<= requested)
+    size_bytes: int
+    content: str
