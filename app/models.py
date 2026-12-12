@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 # Titles are stripped and must be non-empty after stripping — "   " used
 # to pass min_length=1 and produce blank notes.
@@ -20,12 +20,20 @@ class TitleUpdate(BaseModel):
 
 
 class ChunkWrite(BaseModel):
-    offset: int = Field(ge=0)
+    # offset is required for positional writes but meaningless (and
+    # optional) for truncate=true whole-content replacement.
+    offset: int | None = Field(default=None, ge=0)
     data: str
     expected_version: int = Field(ge=1)
     # truncate=true replaces the ENTIRE content with `data` (offset is
     # ignored) — needed because chunk writes otherwise can't shrink a note.
     truncate: bool = False
+
+    @model_validator(mode="after")
+    def _offset_required_unless_truncate(self):
+        if self.offset is None and not self.truncate:
+            raise ValueError("offset is required unless truncate=true")
+        return self
 
 
 class NoteResponse(BaseModel):

@@ -380,7 +380,8 @@ async def update_content(
     except Exception:
         raise HTTPException(status_code=422, detail="invalid chunk write body")
     return notes.update_content(
-        conn, team_id, note_id, body.expected_version, body.offset,
+        conn, team_id, note_id, body.expected_version,
+        body.offset if body.offset is not None else 0,
         body.data.encode("utf-8"), truncate=body.truncate or truncate,
     )
 

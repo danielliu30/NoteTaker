@@ -36,3 +36,12 @@ def test_title_is_stripped_and_blank_rejected():
         NoteCreate(title="   ")
     with pytest.raises(ValidationError):
         TitleUpdate(title=" \t ", expected_version=1)
+
+
+def test_chunk_write_offset_optional_only_for_truncate():
+    w = ChunkWrite(data="x", expected_version=1, truncate=True)
+    assert w.offset is None
+    with pytest.raises(ValidationError):
+        ChunkWrite(data="x", expected_version=1)  # no offset, no truncate
+    w2 = ChunkWrite(offset=0, data="x", expected_version=1)
+    assert w2.offset == 0
