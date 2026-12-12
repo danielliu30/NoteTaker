@@ -57,6 +57,11 @@ def test_metrics_route_templates_not_ids(client):
     assert not any(n["id"] in k for k in snap["routes"])
 
 
+def test_favicon_returns_204_not_404(client):
+    r = client.get("/favicon.ico")
+    assert r.status_code == 204
+
+
 def test_metrics_dashboard_served(client):
     r = client.get("/metrics/ui")
     assert r.status_code == 200

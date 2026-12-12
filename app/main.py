@@ -263,6 +263,13 @@ def require_member(
     return author, role
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    # Browsers auto-request this; 204 keeps it out of error metrics
+    # without shipping an icon asset.
+    return Response(status_code=204)
+
+
 @app.get("/health")
 def health():
     # Real check, not a static 200: verify the DB answers and the data
