@@ -56,9 +56,12 @@ python3.12 -m venv .venv
 **How notes are stored**
 
 Each note has two parts: a row in a SQLite database (title, author,
-version number, which blob file to read) and the actual content as files
-on disk. Content is split into 64 KiB chunk files automatically — callers
-never deal with chunks, the server handles it.
+version number, which blob to read) and the actual content stored as
+chunks. By default chunks are files under `data/blobs/`; an optional
+S3/MinIO backend (`BLUESATAQ_BLOB_BACKEND=s3`, experimental — verified
+against a mock, not a real deployment) stores the same chunks as
+objects. Either way, callers never deal with chunks — the server handles
+it.
 
 Every save creates a **new** blob version (`v1`, `v2`, …) and the
 database row just points at the new one. Old versions are never
@@ -152,8 +155,9 @@ over convenience.
 
 **2. Note text lives in files, not the database.**
 SQLite only stores the metadata row (title, author, version, pointer to
-the content). The content itself is chunked files on disk, one folder
-per version, zstd-compressed. *Why:* it matches how the problem was
+the content). The content itself is stored as chunks — files on disk by
+default, or S3 objects with the experimental backend — grouped one
+"folder"/prefix per version, zstd-compressed. *Why:* it matches how the problem was
 described ("a row can't hold the blob"), keeps the DB tiny and fast, and
 immutable version folders make undo and safe reads nearly free. *Trade-off:*
 two storage systems to keep consistent, and everything is node-local — no
@@ -175,9 +179,10 @@ The MVP proves the correctness model. Productionizing it would add:
 
 - **Real auth** — replace the `X-Author-Id` stub with token/OAuth
   verification, per-user permissions, and audit logging
-- **Distributed everything** — Postgres instead of SQLite, S3/blob
-  storage instead of local files, Redis/SQS instead of the file queue —
-  so multiple machines can serve the same notes
+- **Distributed everything** — Postgres instead of SQLite, a managed
+  queue (Redis/SQS) instead of the file queue — so multiple machines can
+  serve the same notes. (An experimental S3 blob backend already exists;
+  it just hasn't been proven against a real deployment.)
 - **Exactly-once queue semantics** — consumer groups, dead-letter
   alerting, and idempotency keys on every mutating endpoint
 - **Full-text search** — SQLite FTS5 or Elasticsearch instead of title
@@ -250,12 +255,17 @@ All env vars are optional:
 | `BLUESATAQ_MAX_NOTE_BYTES` | note size cap (default: RAM/8, clamped) |
 | `BLUESATAQ_WORKER_INTERVAL` | retry-queue poll seconds (default `0.5`) |
 | `BLUESATAQ_TRANSCRIPTION` | `manual` (default) or `tts` (stub) |
+| `BLUESATAQ_BLOB_BACKEND` | `fs` (default) or `s3` (experimental) |
+| `BLUESATAQ_S3_ENDPOINT` / `BLUESATAQ_S3_BUCKET` / `BLUESATAQ_S3_SECURE` | S3 backend connection (only with `s3`) |
 | `VITE_API_URL` | UI build-time API URL (default `http://localhost:8000`) |
 
 ## Honest limitations
 
-- **Single machine.** SQLite + files on disk — fine for one node or a
-  few worker processes on it, not for multiple servers sharing data.
+- **Single machine.** SQLite is node-local, and the default blob storage
+  is files on the same disk — fine for one node or a few worker
+  processes on it, not for multiple servers sharing data. The S3 blob
+  backend can offload content to object storage, but it's experimental
+  and the database is still single-node either way.
 - **Login is fake.** `X-Author-Id` is self-declared; anyone can claim to
   be anyone. Fine for a demo, not for production.
 - **Search is substring matching** on titles — no full-text search yet.

@@ -9,7 +9,9 @@ the README has the 30-second version.
 |---|---|---|
 | Routes | `app/main.py` | HTTP endpoints, auth checks, error → status code mapping |
 | Note logic | `app/notes.py` | create/read/update/delete/revert, version checks |
-| Blob files | `app/store.py` | write/read/compress the actual note content on disk |
+| Blob storage | `app/store.py` | dispatcher + shared codec; picks `store_fs` or `store_s3` via `BLUESATAQ_BLOB_BACKEND` |
+| Blob files (default) | `app/store_fs.py` | chunked, compressed files under `data/blobs/` |
+| Blob objects (experimental) | `app/store_s3.py` | same chunks as S3/MinIO objects (`BLUESATAQ_BLOB_BACKEND=s3`) |
 | Database | `app/db.py` | SQLite connection, schema, admin seeding |
 | Permissions | `app/auth.py` | who is calling, what role they have on the team |
 | Models | `app/models.py` | request/response shapes (Pydantic) |
@@ -20,6 +22,9 @@ the README has the 30-second version.
 | Web UI | `ui/` | optional React frontend |
 
 ## Where data lives
+
+This layout is the default filesystem backend (`store_fs`); the S3
+backend stores the identical chunking as object keys instead.
 
 ```
 data/
@@ -211,7 +216,8 @@ chunking, compression, and size limits as everything else. Read back with
 ## What's deliberately NOT handled (yet)
 
 - Real login — `X-Author-Id` is self-declared
-- Multi-machine deployment — SQLite + files are node-local
+- Multi-machine deployment — SQLite is node-local (the experimental S3
+  blob backend can offload content, but the DB and queue are still local)
 - Full-text search — title substring match only
 - Blob garbage collection — old versions accumulate
 - Voice transcription — interface exists, no real provider
