@@ -52,7 +52,7 @@ docker compose down -v
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt      # Windows: .venv\Scripts\pip
+.venv/bin/pip install -r requirements-dev.txt  # runtime + tests + ruff; runtime-only: requirements.txt
 .venv/bin/uvicorn app.main:app --reload        # serves on :8000
 ```
 
