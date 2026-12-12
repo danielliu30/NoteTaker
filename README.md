@@ -120,6 +120,7 @@ header. Interactive docs at `/docs` once the server is running.
 | Undo | `POST /notes/{id}/revert` `{target_version, expected_version}` |
 | Delete | `DELETE /notes/{id}?version=N` (or `If-Match` header) → `204` |
 | Members | `PUT/GET/DELETE /members/{member}` (admin only) |
+| Ops | `GET /health` (component checks), `GET /metrics` (per-route counts/latency) |
 
 **What the responses look like**
 
@@ -277,5 +278,8 @@ All env vars are optional:
 - **Rate limit is per-process** — with multiple workers the effective
   cap is `limit × workers`; fine on one node, needs a shared store
   (Redis) for real multi-machine limiting.
+- **Metrics are per-process too** — `GET /metrics` shows in-memory
+  counters that reset on restart; fine for a demo, export to Prometheus
+  for real observability.
 - CORS is wide open so the UI can call the API — demo-only, don't ship
   that to production.

@@ -18,7 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from app import auth, db, notes, queue, ratelimit, store
+from app import auth, db, metrics, notes, queue, ratelimit, store
 from app.models import (
     ChunkWrite,
     MemberResponse,
@@ -74,6 +74,8 @@ app.add_middleware(
 
 # Added last so it runs outermost — reject floods before any routing.
 app.middleware("http")(ratelimit.rate_limit_middleware)
+# Metrics outermost of all: counts every request including 429s.
+app.middleware("http")(metrics.metrics_middleware)
 
 
 @app.exception_handler(notes.NoteNotFound)
@@ -227,7 +229,37 @@ def require_member(
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    # Real check, not a static 200: verify the DB answers and the data
+    # dirs are writable — the things every request depends on.
+    checks = {}
+    try:
+        conn = db.get_connection()
+        try:
+            conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+        checks["db"] = "ok"
+    except Exception as e:
+        checks["db"] = f"fail: {type(e).__name__}"
+    for name, path in (("blobs", store.BLOB_DIR), ("queue", queue.QUEUE_DIR)):
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            probe = path / ".healthprobe"
+            probe.write_text("ok")
+            probe.unlink()
+            checks[name] = "ok"
+        except Exception as e:
+            checks[name] = f"fail: {type(e).__name__}"
+    ok = all(v == "ok" for v in checks.values())
+    return JSONResponse(
+        status_code=200 if ok else 503,
+        content={"status": "ok" if ok else "degraded", "checks": checks},
+    )
+
+
+@app.get("/metrics")
+def metrics_snapshot():
+    return metrics.snapshot()
 
 
 def _idem_key(request: Request, *payload_parts) -> str:
